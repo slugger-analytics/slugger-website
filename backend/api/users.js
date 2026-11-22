@@ -33,6 +33,7 @@ import { userHasWidgetAccess } from "../middleware/widget-access-guard.js";
 import { tokenMatchesRequestedWidget } from "../lib/widgetAccess.js";
 import { shouldBlockLoginForPendingDeveloper } from "../lib/accountApproval.js";
 import jwt from "jsonwebtoken";
+import { recordSignIn, recordSignUp } from "../services/activityService.js";
 
 dotenv.config();
 const { CognitoIdentityServiceProvider } = pkg;
@@ -111,6 +112,7 @@ router.post("/sign-up", async (req, res) => {
     }
 
     const result = await signUpUserWithCognito(req.body);
+    await recordSignUp(result.user ?? { email: req.body.email, role });
     res.status(200).json({
       success: true,
       message: "User registered successfully",
@@ -188,6 +190,7 @@ router.post("/sign-in", async (req, res) => {
       });
 
       console.log(`User created successfully: ${user.user_id}`);
+      await recordSignUp(user);
     } else {
       user = dbResult.rows[0];
     }
@@ -256,6 +259,7 @@ router.post("/sign-in", async (req, res) => {
     }
 
     req.session.user = user; // IMPORTANT stores session in req body
+    await recordSignIn(user);
 
     // Set accessToken as HTTP cookie for widget authentication
     // This enables widgets on the same domain to authenticate via cookies
@@ -654,6 +658,7 @@ router.post('/bootstrap', async (req, res) => {
     const user = result.rows[0];
 
     req.session.user = user;
+    await recordSignIn(user);
 
     const isProduction     = process.env.NODE_ENV === 'production';
     const isLocalDev       = process.env.LOCAL_DEV === 'true';

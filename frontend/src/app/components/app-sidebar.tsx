@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Home, BookOpenCheck, BookText, Bug, Code, LayoutGridIcon } from "lucide-react";
+import { Home, BookOpenCheck, BookText, Bug, Code, LayoutGridIcon, Activity } from "lucide-react";
 
 import { NavUser } from "@/app/components/nav-user";
 import { NavMain } from "@/app/components/nav-main";
@@ -74,6 +74,12 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       title: "Team Admins",
       url: "/team-admins",
       icon: Users,
+      isActive: false,
+    },
+    {
+      title: "Site Activity",
+      url: "/site-activity",
+      icon: Activity,
       isActive: false,
     },
     {

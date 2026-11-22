@@ -50,7 +50,7 @@ export function NavMain({ items }: { items: Item[] }) {
     if (title === "Register Widget") return perms.registerPublicWidget || perms.createPrivateWidget;
     if (title === "API Documentation") return perms.apiDocs;
     if (title === "My Team" || title === "Teams") return perms.myTeam;
-    if (["Pending Developers", "Pending Widgets", "Team Admins", "Widget Development"].includes(title)) return perms.approveSite;
+    if (["Pending Developers", "Pending Widgets", "Team Admins", "Site Activity", "Widget Development"].includes(title)) return perms.approveSite;
     if (title === "Home") return perms.home;
     if (title === "Widgets") return perms.widgets;
     if (title === "Around the League") return perms.aroundLeague;
