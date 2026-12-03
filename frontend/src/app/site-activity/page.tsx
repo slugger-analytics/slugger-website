@@ -504,7 +504,10 @@ export default function SiteActivityPage() {
                     )}
                   </div>
                 </div>
-                <p className="text-xs text-gray-500 mb-2">Click a column heading to sort. Click it again to reverse.</p>
+                <p className="text-xs text-gray-500 mb-2">
+                  {tab === "events" && "Each account's latest sign-in in this range, plus every sign-up. "}
+                  Click a column heading to sort. Click it again to reverse.
+                </p>
                 <div className="overflow-x-auto">
                   {tab === "events" ? (
                     <EventsTable events={events.events} loading={loading.events} sort={eventsSort} onSort={setEventsSort} />

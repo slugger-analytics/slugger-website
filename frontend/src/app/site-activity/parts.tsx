@@ -457,7 +457,17 @@ export function EventsTable({
               <TableCell className="whitespace-nowrap text-gray-700" title={fullTime(event.at)}>
                 {relativeTime(event.at)}
               </TableCell>
-              <TableCell><EventBadge type={event.type} /></TableCell>
+              <TableCell className="whitespace-nowrap">
+                <EventBadge type={event.type} />
+                {event.signIns != null && event.signIns > 1 && (
+                  <span
+                    className="ml-2 text-xs text-gray-500 tabular-nums"
+                    title={`${event.signIns} sign-ins in this date range; this is the latest`}
+                  >
+                    {event.signIns}× in range
+                  </span>
+                )}
+              </TableCell>
               <TableCell className="max-w-[240px]"><Person name={event.name} email={event.email} /></TableCell>
               <TableCell className="whitespace-nowrap text-gray-700">{seatName(event.seat)}</TableCell>
               <TableCell className="hidden md:table-cell text-gray-700">{event.team ?? "—"}</TableCell>

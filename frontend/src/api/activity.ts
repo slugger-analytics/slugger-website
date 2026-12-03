@@ -39,6 +39,8 @@ export type ActivityEvent = {
   seat: string | null;
   team: string | null;
   at: string;
+  /** For a sign-in row: how many times this account signed in during the range. */
+  signIns: number | null;
 };
 
 export type ActivityAccount = {

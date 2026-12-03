@@ -263,6 +263,10 @@ const EVENT_ORDER = {
   type: "e.event_type",
 };
 
+/** Rows in one group collapse into one: every sign-in of one account, or a single sign-up. */
+const ROW_GROUP =
+  "CASE WHEN e.event_type = 'sign_in' THEN 'in:' || COALESCE(e.user_id::text, e.email) ELSE 'up:' || e.event_id::text END";
+
 export async function getActivityEvents(filters) {
   await ensureActivitySchema();
   // Column and direction come from fixed lists, never from the request text.
@@ -271,14 +275,24 @@ export async function getActivityEvents(filters) {
   const orderBy = `${EVENT_ORDER[sortKey]} ${dir === "asc" ? "ASC" : "DESC"} NULLS LAST`;
   const where = eventFilters(filters, 3);
   const n = 3 + where.values.length;
+  // Sign-ins collapse to one row per account: its latest sign-in in the
+  // range, with how many sign-ins it had. Every sign-up keeps its own row.
+  // The charts use every stored sign-in, so their totals are unaffected.
   const { rows } = await pool.query(
     `SELECT e.event_id, e.event_type, e.email, e.seat, e.created_at,
-            e.user_id, u.first_name, u.last_name, t.team_name,
+            e.user_id, u.first_name, u.last_name, t.team_name, e.sign_ins,
             COUNT(*) OVER()::int AS total
-       FROM auth_events e
+       FROM (
+         SELECT e.*,
+                ROW_NUMBER() OVER (PARTITION BY ${ROW_GROUP} ORDER BY e.created_at DESC, e.event_id DESC) AS latest,
+                COUNT(*) OVER (PARTITION BY ${ROW_GROUP})::int AS sign_ins
+           FROM auth_events e
+           LEFT JOIN users u ON u.user_id = e.user_id
+          WHERE e.created_at >= $1 AND e.created_at < $2 AND ${where.sql}
+       ) e
        LEFT JOIN users u ON u.user_id = e.user_id
        LEFT JOIN team t ON t.team_id = e.team_id
-      WHERE e.created_at >= $1 AND e.created_at < $2 AND ${where.sql}
+      WHERE e.latest = 1
       ORDER BY ${orderBy}, e.created_at DESC, e.event_id DESC
       LIMIT $${n} OFFSET $${n + 1}`,
     [filters.from, filters.to, ...where.values, filters.limit, filters.offset],
@@ -293,6 +307,7 @@ export async function getActivityEvents(filters) {
       seat: row.seat,
       team: row.team_name ?? null,
       at: row.created_at,
+      signIns: row.event_type === "sign_in" ? row.sign_ins : null,
     })),
   };
 }
