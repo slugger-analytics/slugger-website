@@ -45,6 +45,10 @@ export function SignupForm() {
     team_name: string;
     team_id: string;
   } | null>(null);
+  const [invitedAccountType, setInvitedAccountType] = useState<string | null>(null);
+  const [inviteProblem, setInviteProblem] = useState<string | null>(null);
+  // A one-person invite only works for this email, so the field is locked to it.
+  const [invitedEmail, setInvitedEmail] = useState<string | null>(null);
   const { toast } = useToast();
   const [accountType, setAccountType] = useState("");
 
@@ -64,17 +68,17 @@ export function SignupForm() {
             body: JSON.stringify({ inviteToken: inviteTokenFromUrl }),
           });
 
-          if (!response.ok) {
-            console.error("Failed to validate invite:", await response.text());
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok || !data.success) {
+            setInviteProblem(data.message || "This invite link is invalid or has expired. Ask for a new one.");
             return;
           }
-
-          const data = await response.json();
-          if (data.success) {
-            setInvitedTeam(data.team);
-          }
+          setInvitedTeam(data.team);
+          setInvitedAccountType(data.accountType ?? null);
+          setInvitedEmail(data.kind === "personal" && data.email ? data.email : null);
         } catch (error) {
           console.error("Error validating invite:", error);
+          setInviteProblem("We couldn't check this invite link. Try again in a moment.");
         }
       }
     };
@@ -140,7 +144,6 @@ export function SignupForm() {
         lastName: data["last-name"] as string,
         role: data["account-type"] as RoleType,
         teamId: invitedTeam ? invitedTeam.team_id : undefined,
-        teamRole: data["team-role"] as string,
         inviteToken: inviteToken || undefined,
       };
 
@@ -178,11 +181,30 @@ export function SignupForm() {
         </CardTitle>
       </CardHeader>
       <CardContent>
+        {inviteProblem && (
+          <div className="mb-4 p-4 bg-red-50 rounded-md">
+            <p className="text-sm text-red-700">{inviteProblem}</p>
+            <p className="text-xs text-red-600 mt-1">
+              You can still create an account below, but it won&apos;t be added to a team.
+            </p>
+          </div>
+        )}
         {invitedTeam && (
           <div className="mb-4 p-4 bg-blue-50 rounded-md">
             <p className="text-sm text-blue-600">
-              You&apos;ve been invited to join {invitedTeam.team_name}
+              You&apos;ve been invited to join <strong>{invitedTeam.team_name}</strong>
+              {invitedAccountType && (
+                <>
+                  {" "}as a <strong>{invitedAccountType}</strong>
+                </>
+              )}
+              .
             </p>
+            {invitedEmail && (
+              <p className="text-xs text-blue-600 mt-1">
+                This invite is for <strong>{invitedEmail}</strong> and works once.
+              </p>
+            )}
             <div className="mt-2">
               <Link
                 href={`/sign-in?invite=${encodeURIComponent(inviteToken || "")}`}
@@ -214,13 +236,16 @@ export function SignupForm() {
               />
             </div>
             <div className="flex flex-col space-y-1.5">
-              <Label htmlFor="first-name">Email</Label>
+              <Label htmlFor="email">Email</Label>
               <Input
                 id="email"
                 name="email"
                 type="email"
                 required={true}
                 placeholder="your@email.com"
+                {...(invitedEmail
+                  ? { value: invitedEmail, readOnly: true, className: "bg-gray-50" }
+                  : {})}
               />
             </div>
             <div className="flex flex-col space-y-1.5">
@@ -270,14 +295,10 @@ export function SignupForm() {
               </div>
             ) : (
               <div className="flex flex-col space-y-1.5">
-                <Label htmlFor="team-role">Your Role</Label>
-                <Input
-                  id="team-role"
-                  name="team-role"
-                  type="text"
-                  required={true}
-                  placeholder="e.g., General Manager, Analytics Director"
-                />
+                <p className="text-sm text-gray-600">
+                  Your account type is set by your invite
+                  {invitedAccountType ? `: ${invitedAccountType}` : ""}. Your team admin can change it later.
+                </p>
                 <input type="hidden" name="account-type" value="league" />
               </div>
             )}

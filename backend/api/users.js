@@ -34,6 +34,8 @@ import { tokenMatchesRequestedWidget } from "../lib/widgetAccess.js";
 import { shouldBlockLoginForPendingDeveloper } from "../lib/accountApproval.js";
 import jwt from "jsonwebtoken";
 import { recordSignIn, recordSignUp } from "../services/activityService.js";
+import { inviteDecisionFor, InviteError } from "../lib/teamInvite.js";
+import { resolveInvite, consumeInvite } from "../services/inviteService.js";
 
 dotenv.config();
 const { CognitoIdentityServiceProvider } = pkg;
@@ -196,66 +198,56 @@ router.post("/sign-in", async (req, res) => {
     }
 
     if (inviteToken) {
-      let decodedInvite;
+      let invite;
       try {
-        decodedInvite = jwt.verify(inviteToken, process.env.SESSION_SECRET);
+        // A one-person invite only works for the email it was made for.
+        invite = await resolveInvite(inviteToken, email);
       } catch (inviteError) {
-        return res.status(400).json({
+        if (!(inviteError instanceof InviteError)) throw inviteError;
+        return res.status(inviteError.status || 400).json({
           success: false,
-          message: "Invalid or expired invite link",
+          message: inviteError.message,
+        });
+      }
+      inviteTeamName = invite.teamName;
+
+      const decision = inviteDecisionFor(user, invite);
+      if (!decision.ok) {
+        return res.status(decision.status).json({
+          success: false,
+          message: decision.message,
         });
       }
 
-      const invitedTeamId = decodedInvite?.teamId;
-      if (!invitedTeamId) {
-        return res.status(400).json({
-          success: false,
-          message: "Invite link is missing team information",
-        });
+      if (!decision.alreadyOnTeam) {
+        // Use up the invite and join the team together, so a one-person
+        // invite can't be used twice by two sign-ins at the same moment.
+        // chk_role_team_id: an account with a team must have role 'league';
+        // the account type the invite names goes in team_role.
+        const client = await pool.connect();
+        try {
+          await client.query("BEGIN");
+          await consumeInvite(invite.inviteId, user.user_id, client);
+          const invitedUserResult = await client.query(
+            `
+              UPDATE users
+              SET team_id = $1, role = $2, team_role = $3, is_admin = $4
+              WHERE user_id = $5
+              RETURNING *
+            `,
+            [invite.teamId, decision.fields.role, decision.fields.teamRole, decision.fields.isAdmin, user.user_id],
+          );
+          await client.query("COMMIT");
+          user = invitedUserResult.rows[0];
+        } catch (joinError) {
+          await client.query("ROLLBACK").catch(() => {});
+          if (!(joinError instanceof InviteError)) throw joinError;
+          return res.status(joinError.status).json({ success: false, message: joinError.message });
+        } finally {
+          client.release();
+        }
       }
-
-      const teamExistsResult = await pool.query(
-        "SELECT team_id, team_name FROM team WHERE team_id = $1",
-        [invitedTeamId],
-      );
-
-      if (teamExistsResult.rowCount === 0) {
-        return res.status(404).json({
-          success: false,
-          message: "Team not found",
-        });
-      }
-      inviteTeamName = teamExistsResult.rows[0].team_name;
-
-      if (user.team_id && `${user.team_id}` !== `${invitedTeamId}`) {
-        return res.status(409).json({
-          success: false,
-          message: "This account is already assigned to a different team",
-        });
-      }
-
-      if (!user.team_id) {
-        const invitedUserResult = await pool.query(
-          `
-            UPDATE users
-            SET team_id = $1,
-                -- chk_role_team_id: an account with a team must be 'league'.
-                -- A seat chosen at signup is already in team_role.
-                role = CASE
-                  WHEN role IN ('user', 'team side', 'player', 'coach',
-                                'clubhouse manager', 'private widget developer')
-                    THEN 'league'
-                  ELSE role
-                END
-            WHERE user_id = $2
-            RETURNING *
-          `,
-          [invitedTeamId, user.user_id],
-        );
-
-        user = invitedUserResult.rows[0];
-      }
-      inviteAccepted = `${user.team_id}` === `${invitedTeamId}`;
+      inviteAccepted = `${user.team_id}` === `${invite.teamId}`;
     }
 
     req.session.user = user; // IMPORTANT stores session in req body

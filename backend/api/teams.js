@@ -11,12 +11,21 @@ import {
   updateMemberRole,
 } from "../services/teamService.js";
 import { getTeamMemberSchema, getTeamSchema } from "../validators/schemas.js";
-import jwt from 'jsonwebtoken';
 import { getUserData } from "../services/widgetService.js";
 import pool from "../db.js";
 import { requireTeamAdmin, refreshUserAdminStatus } from "../middleware/permission-guards.js";
 import { requireTeamMembership } from "../middleware/ownership-guards.js";
 import { rejectTeamMemberMove } from "../lib/teamMemberMove.js";
+import { resolveAccountSeat } from "../lib/accountPermissions.js";
+import {
+  inviteKind,
+  inviteKindAllows,
+  inviteSeatLabel,
+  inviteSeatsFor,
+  normalizeInviteEmail,
+  InviteError,
+} from "../lib/teamInvite.js";
+import { createInvite, resolveInvite, listActiveInvites, cancelInvite } from "../services/inviteService.js";
 
 const router = Router();
 
@@ -289,69 +298,102 @@ router.patch(
 router.post("/:teamId/invite", refreshUserAdminStatus, requireTeamAdmin, requireTeamMembership, async (req, res) => {
   try {
     const teamId = req.params.teamId;
-    
-    // Verify the team exists
     const team = await getTeam(teamId);
     if (!team) {
-      return res.status(404).json({
-        success: false,
-        message: "Team not found"
-      });
+      return res.status(404).json({ success: false, message: "Team not found" });
     }
 
-    // Generate a unique invite token using JWT
-    const token = jwt.sign(
-      { 
-        teamId: teamId,
-        exp: Math.floor(Date.now() / 1000) + (24 * 60 * 60) // 24 hours
-      },
-      process.env.SESSION_SECRET // Using your existing session secret
-    );
+    // The inviter picks the kind of link and the account type the person joins as.
+    const kind = inviteKind(req.body?.kind);
+    if (!kind) {
+      return res.status(400).json({ success: false, message: "Choose a one-person link or a shared team link." });
+    }
+    const teamRole = inviteSeatLabel(req.body?.accountType);
+    const allowed = inviteSeatsFor(resolveAccountSeat(req.session.user)).filter((seat) => inviteKindAllows(kind, seat));
+    if (!teamRole || !allowed.includes(teamRole)) {
+      return res.status(400).json({
+        success: false,
+        message: `Choose an account type for this invite: ${allowed.join(", ")}.`,
+      });
+    }
+    const email = kind === "personal" ? normalizeInviteEmail(req.body?.email) : null;
+    if (kind === "personal" && !email) {
+      return res.status(400).json({ success: false, message: "Enter the email address of the person you're inviting." });
+    }
+
+    const { token, invite } = await createInvite({
+      teamId: String(team.team_id),
+      teamRole,
+      kind,
+      email,
+      createdBy: req.session.user?.user_id,
+    });
 
     res.status(200).json({
       success: true,
       message: "Invite link generated successfully",
-      token
+      token,
+      inviteId: invite.invite_id,
+      kind,
+      email,
+      teamName: team.team_name,
+      accountType: teamRole,
+      expiresAt: new Date(invite.expires_at).toISOString(),
     });
-
   } catch (error) {
     console.error("Error generating invite link:", error);
-    res.status(500).json({
-      success: false,
-      message: "Failed to generate invite link"
-    });
+    res.status(500).json({ success: false, message: "Failed to generate invite link" });
   }
 });
 
-// Change from /invite/validate to a more explicit path
+// a team's invite links that can still be used
+router.get("/:teamId/invites", refreshUserAdminStatus, requireTeamAdmin, requireTeamMembership, async (req, res) => {
+  try {
+    const invites = await listActiveInvites(req.params.teamId);
+    res.status(200).json({ success: true, data: invites });
+  } catch (error) {
+    console.error("Error listing invite links:", error);
+    res.status(500).json({ success: false, message: "Failed to load invite links" });
+  }
+});
+
+// cancel one of a team's invite links
+router.delete("/:teamId/invites/:inviteId", refreshUserAdminStatus, requireTeamAdmin, requireTeamMembership, async (req, res) => {
+  try {
+    const { teamId, inviteId } = req.params;
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const found = isUuid.test(inviteId) && isUuid.test(teamId)
+      && await cancelInvite(teamId, inviteId, req.session.user?.user_id);
+    if (!found) {
+      return res.status(404).json({ success: false, message: "Invite link not found" });
+    }
+    res.status(200).json({ success: true, message: "Invite link cancelled" });
+  } catch (error) {
+    console.error("Error cancelling invite link:", error);
+    res.status(500).json({ success: false, message: "Failed to cancel invite link" });
+  }
+});
+
+// check an invite link before signing up (no account yet)
 router.post("/validate-invite", async (req, res) => {
   try {
-    const { inviteToken } = req.body;
-    
-    // Verify and decode the token
-    const decoded = jwt.verify(inviteToken, process.env.SESSION_SECRET);
-    
-    // Get team info
-    const team = await getTeam(decoded.teamId);
-    if (!team) {
-      return res.status(404).json({
-        success: false,
-        message: "Team not found"
-      });
-    }
-
+    const invite = await resolveInvite(req.body?.inviteToken);
     res.status(200).json({
       success: true,
       team: {
-        team_name: team.team_name,
-        team_id: team.team_id
-      }
+        team_name: invite.teamName,
+        team_id: invite.teamId,
+      },
+      accountType: invite.teamRole,
+      kind: invite.kind,
+      email: invite.email,
+      expiresAt: invite.expiresAt.toISOString(),
     });
   } catch (error) {
-    console.error("Error validating invite:", error);
-    res.status(400).json({
+    if (!(error instanceof InviteError)) console.error("Error validating invite:", error);
+    res.status(error instanceof InviteError ? error.status : 400).json({
       success: false,
-      message: "Invalid or expired invite link"
+      message: error instanceof InviteError ? error.message : "Invalid or expired invite link"
     });
   }
 });

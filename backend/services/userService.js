@@ -9,7 +9,9 @@ import pool from "../db.js";
 import dotenv from "dotenv";
 import { createPendingDeveloper } from "./developerService.js";
 import { signupTeamFields } from "../lib/accountLookup.js";
-import { teamSignupLabel, TEAM_MEMBER_ROLE } from "../lib/accountPermissions.js";
+import { teamSignupLabel, TEAM_MEMBER_ROLE, roleFieldsForAssignedSeat } from "../lib/accountPermissions.js";
+import { InviteError } from "../lib/teamInvite.js";
+import { resolveInvite, consumeInvite } from "./inviteService.js";
 import cognito from "../cognito.js";
 
 dotenv.config();
@@ -133,7 +135,8 @@ export async function createUser(userData) {
     last,
     role,
     teamId = null,  // Default to null if not provided
-    teamRole = null // Default to null if not provided
+    teamRole = null, // Default to null if not provided
+    isAdmin = false, // Only a Team Admin invite sets this
   } = userData;
 
   const query = `
@@ -160,7 +163,7 @@ export async function createUser(userData) {
     role,
     teamId,
     teamRole,
-    false,  // is_admin defaults to false
+    Boolean(isAdmin),
     []      // empty fav_widgets_ids array
   ];
 
@@ -168,42 +171,19 @@ export async function createUser(userData) {
   return result.rows[0];
 }
 
-async function teamIdFromVerifiedInvite(inviteToken) {
-  let decoded;
-  try {
-    decoded = jwt.verify(inviteToken, process.env.SESSION_SECRET);
-  } catch {
-    const error = new Error("Invalid or expired invite link");
-    error.status = 400;
-    throw error;
-  }
-
-  const teamId = decoded?.teamId;
-  if (!teamId) {
-    const error = new Error("Invite link is missing team information");
-    error.status = 400;
-    throw error;
-  }
-
-  const team = await pool.query("SELECT team_id FROM team WHERE team_id = $1", [teamId]);
-  if (team.rowCount === 0) {
-    const error = new Error("Team not found");
-    error.status = 404;
-    throw error;
-  }
-  return teamId;
-}
-
 export async function signUpUserWithCognito(userData) {
   let { email, password, firstName, lastName, role, inviteToken } = userData;
   email = email.toLowerCase();
 
-  // A team seat can join one team only through a verified invite.
-  // The request body cannot name a team.
-  const teamRole = teamSignupLabel(role);
-  const invitedTeamId = teamRole && inviteToken
-    ? await teamIdFromVerifiedInvite(inviteToken)
-    : null;
+  // A person joins a team only through a verified invite, and the invite
+  // (not the sign-up form) sets the account type. The request body cannot
+  // name a team. An invalid invite stops the sign-up before Cognito is called.
+  // A one-person invite only works for the email it was made for.
+  const invite = inviteToken ? await resolveInvite(inviteToken, email) : null;
+  const inviteFields = invite ? roleFieldsForAssignedSeat(invite.teamRole) : null;
+  if (invite) role = TEAM_MEMBER_ROLE;
+  const teamRole = inviteFields ? inviteFields.teamRole : teamSignupLabel(role);
+  const invitedTeamId = invite ? invite.teamId : null;
 
   const params = {
     ClientId: process.env.COGNITO_APP_CLIENT_ID,
@@ -244,6 +224,7 @@ export async function signUpUserWithCognito(userData) {
     // An account with a team must keep role "league" (chk_role_team_id);
     // the seat is stored in team_role.
     const untrustedTeam = signupTeamFields();
+    if (invite) await consumeInvite(invite.inviteId, null);
     const newUser = await createUser({
       cognitoUserId,
       email,
@@ -252,6 +233,7 @@ export async function signUpUserWithCognito(userData) {
       role: invitedTeamId ? TEAM_MEMBER_ROLE : role,
       teamId: invitedTeamId ?? untrustedTeam.teamId,
       teamRole: teamRole ?? untrustedTeam.teamRole,
+      isAdmin: inviteFields?.isAdmin ?? false,
     });
 
     return {
@@ -261,6 +243,7 @@ export async function signUpUserWithCognito(userData) {
       isDeveloper: false
     };
   } catch (error) {
+    if (error instanceof InviteError) throw error;
     throw new Error(`Cognito signup failed: ${error.message}`);
   }
 }
