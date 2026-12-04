@@ -101,7 +101,8 @@ export function permissionsForSeat(seat: AccountSeat): AccountPermissions {
 
   switch (seat) {
     case SEATS.LEAGUE_OFFICE:
-      return { ...teamView, everyRoster: true };
+      // Front office staff: every roster, and team invite links for any team.
+      return { ...teamView, everyRoster: true, invites: true };
     case SEATS.TEAM_SIDE:
       return teamView;
     case SEATS.PLAYER:

@@ -8,6 +8,11 @@
  *    kind that can make someone a Team Admin.
  *  - shared: for anyone with the link, usable many times, for 7 days.
  * Whoever creates the link picks the account type.
+ *
+ * Team invites put someone on one team. Site invites (no team) are made by
+ * website admins from the Admin Staff page and give a site-wide account
+ * type: Public Widget Developer, League Office or Website Admin.
+ * Public sign-up without a link only ever makes Public Access accounts.
  */
 
 import jwt from "jsonwebtoken";
@@ -26,6 +31,15 @@ export const INVITE_KINDS = {
 };
 const PURPOSE = "team-invite";
 const TEAM_ADMIN = "Team Admin";
+/** Account types a site invite (no team) can give, and the users.role each one is stored as. */
+export const SITE_INVITE_SEATS = ["Public Widget Developer", "League Office", "Website Admin"];
+const SITE_SEAT_ROLES = {
+  "Public Widget Developer": "widget developer",
+  "League Office": "league office",
+  "Website Admin": "admin",
+};
+/** Account types strong enough that only a one-person link may give them. */
+const ONE_PERSON_ONLY = new Set([TEAM_ADMIN, "Website Admin"]);
 
 export class InviteError extends Error {
   constructor(message, status = 400) {
@@ -40,6 +54,12 @@ export function inviteSeatLabel(value) {
   return ASSIGNABLE_TEAM_SEATS.find((seat) => seat.toLowerCase() === wanted) ?? null;
 }
 
+/** The stored label for a requested site account type, or null. */
+export function siteInviteSeatLabel(value) {
+  const wanted = String(value || "").trim().toLowerCase();
+  return SITE_INVITE_SEATS.find((seat) => seat.toLowerCase() === wanted) ?? null;
+}
+
 /** "personal" or "shared", or null for anything else. */
 export function inviteKind(value) {
   const kind = String(value || "").trim().toLowerCase();
@@ -48,19 +68,20 @@ export function inviteKind(value) {
 
 /**
  * Which account types an inviter may hand out.
- * Website admins may invite as any team account type, Team Admin included.
+ * Website admins and League Office may invite to any team as any team
+ * account type, Team Admin included (one-person links only).
  * Team admins may invite as anything below Team Admin.
  */
 export function inviteSeatsFor(inviterSeat) {
-  if (inviterSeat === SEATS.WEBSITE_ADMIN) return [...ASSIGNABLE_TEAM_SEATS];
+  if (inviterSeat === SEATS.WEBSITE_ADMIN || inviterSeat === SEATS.LEAGUE_OFFICE) return [...ASSIGNABLE_TEAM_SEATS];
   if (inviterSeat === SEATS.TEAM_ADMIN) return ASSIGNABLE_TEAM_SEATS.filter((seat) => seat !== TEAM_ADMIN);
   return [];
 }
 
-/** Team Admin is only given through a one-person link, never a shared one. */
+/** Team Admin and Website Admin are only given through a one-person link, never a shared one. */
 export function inviteKindAllows(kind, teamRole) {
   if (!inviteKind(kind)) return false;
-  return !(teamRole === TEAM_ADMIN && kind !== "personal");
+  return !(ONE_PERSON_ONLY.has(teamRole) && kind !== "personal");
 }
 
 export function normalizeInviteEmail(value) {
@@ -129,6 +150,7 @@ export function inviteProblem(row, email, now = Date.now()) {
  */
 export function inviteDecisionFor(user, invite) {
   const seat = resolveAccountSeat(user);
+  if (invite.teamId == null) return siteInviteDecisionFor(user, seat, invite);
   if ([SEATS.WEBSITE_ADMIN, SEATS.LEAGUE_OFFICE, SEATS.PUBLIC_WIDGET_DEVELOPER].includes(seat)) {
     return {
       ok: false,
@@ -144,4 +166,24 @@ export function inviteDecisionFor(user, invite) {
     return { ok: true, alreadyOnTeam: true };
   }
   return { ok: true, alreadyOnTeam: false, fields: roleFieldsForAssignedSeat(invite.teamRole) };
+}
+
+/**
+ * A site invite upgrades a Public (or retired Team Side) account that is on
+ * no team. Accounts that already have this type keep it; any other account
+ * type is left alone and turned down.
+ */
+function siteInviteDecisionFor(user, seat, invite) {
+  const role = SITE_SEAT_ROLES[invite.teamRole];
+  if (!role) return { ok: false, status: 400, message: "This invite link has an unknown account type." };
+  if (resolveAccountSeat({ role }) === seat) return { ok: true, alreadyOnTeam: true };
+  const onTeam = (user.team_id ?? user.teamId) != null && String(user.team_id ?? user.teamId) !== "";
+  if (onTeam || ![SEATS.PUBLIC, SEATS.TEAM_SIDE].includes(seat)) {
+    return {
+      ok: false,
+      status: 409,
+      message: "This account already has a different account type. Ask a website admin to change it.",
+    };
+  }
+  return { ok: true, alreadyOnTeam: false, fields: { role, isAdmin: false, teamRole: null } };
 }

@@ -8,8 +8,6 @@ import assert from "node:assert/strict";
 import {
   resolvePendingDeveloperStatus,
   shouldBlockLoginForPendingDeveloper,
-  parseApprovalRequestId,
-  isVisibleToAdminPendingList,
   confirmSignupMarkedDeveloper,
   mapApprovalServiceError,
 } from "../lib/accountApproval.js";
@@ -54,38 +52,6 @@ describe("shouldBlockLoginForPendingDeveloper (POST /users/sign-in)", () => {
   test("neither users nor pending → auto-create user path", () => {
     assert.equal(
       shouldBlockLoginForPendingDeveloper({ userExists: false, pendingDeveloperExists: false }),
-      false
-    );
-  });
-});
-
-describe("parseApprovalRequestId (POST /developers/pending/:id/approve|decline)", () => {
-  test("accepts positive integers", () => {
-    assert.equal(parseApprovalRequestId("42"), 42);
-    assert.equal(parseApprovalRequestId("1"), 1);
-  });
-
-  test("rejects invalid ids", () => {
-    assert.equal(parseApprovalRequestId("0"), null);
-    assert.equal(parseApprovalRequestId("-1"), null);
-    assert.equal(parseApprovalRequestId("abc"), null);
-    assert.equal(parseApprovalRequestId(""), null);
-    assert.equal(parseApprovalRequestId(undefined), null);
-  });
-});
-
-describe("isVisibleToAdminPendingList (GET /developers/pending)", () => {
-  test("only email_confirmed + status pending appear in admin queue", () => {
-    assert.equal(
-      isVisibleToAdminPendingList({ status: "pending", email_confirmed: true }),
-      true
-    );
-    assert.equal(
-      isVisibleToAdminPendingList({ status: "pending", email_confirmed: false }),
-      false
-    );
-    assert.equal(
-      isVisibleToAdminPendingList({ status: "approved", email_confirmed: true }),
       false
     );
   });
@@ -173,25 +139,6 @@ describe("requireTeamAdmin (team invite, remove, and seat APIs)", () => {
       assert.equal(nextCalled, false);
       assert.equal(statusCode, 403);
     }
-  });
-});
-
-describe("approveDeveloper transaction order (documented infra contract)", () => {
-  test("approval steps: enable Cognito → create user → API key → delete pending → email (best-effort)", () => {
-    const expectedSteps = [
-      "adminEnableUser",
-      "createUser",
-      "generateApiKeyForUser",
-      "delete pending_developers",
-      "sendApiKeyEmail (best-effort, after commit)",
-    ];
-    assert.deepEqual(expectedSteps, [
-      "adminEnableUser",
-      "createUser",
-      "generateApiKeyForUser",
-      "delete pending_developers",
-      "sendApiKeyEmail (best-effort, after commit)",
-    ]);
   });
 });
 

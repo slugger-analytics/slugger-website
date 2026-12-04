@@ -1,5 +1,7 @@
 /**
- * Pure helpers for account approval flows (developer pending → admin approve).
+ * Pure helpers for the old developer sign-up flow (pending_developers).
+ * New developers join through Admin Staff invite links instead; these cover
+ * the confirm-signup and sign-in checks that still read that table.
  * Kept side-effect free so node:test can cover the infra rules without Cognito/DB.
  */
 
@@ -30,22 +32,6 @@ export function resolvePendingDeveloperStatus(row) {
  */
 export function shouldBlockLoginForPendingDeveloper({ userExists, pendingDeveloperExists }) {
   return !userExists && pendingDeveloperExists;
-}
-
-/**
- * Parse approve/decline route param (request_id).
- */
-export function parseApprovalRequestId(param) {
-  const id = parseInt(param, 10);
-  return Number.isFinite(id) && id > 0 ? id : null;
-}
-
-/**
- * Admin pending list only shows email-confirmed developers awaiting approval.
- * Mirrors getPendingDevelopers SQL filter.
- */
-export function isVisibleToAdminPendingList(row) {
-  return row.status === "pending" && row.email_confirmed === true;
 }
 
 /**

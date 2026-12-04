@@ -59,9 +59,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       isActive: true,
     },
     {
-      title: "Pending Developers",
-      url: "/pending-developers",
-      icon: Home,
+      title: "Admin Staff",
+      url: "/admin-staff",
+      icon: Users,
       isActive: false,
     },
     {

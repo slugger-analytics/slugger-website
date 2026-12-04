@@ -36,6 +36,7 @@ import jwt from "jsonwebtoken";
 import { recordSignIn, recordSignUp } from "../services/activityService.js";
 import { inviteDecisionFor, InviteError } from "../lib/teamInvite.js";
 import { resolveInvite, consumeInvite } from "../services/inviteService.js";
+import { activateInvitedDeveloper } from "../services/developerService.js";
 
 dotenv.config();
 const { CognitoIdentityServiceProvider } = pkg;
@@ -89,26 +90,17 @@ router.get("/", requireAuth, async (req, res) => {
  */
 router.post("/sign-up", async (req, res) => {
   try {
-    const { role } = req.body;
+    const { role, inviteToken } = req.body;
 
-    // Only allow non-privileged roles for public sign-up.
-    // League Office can read every team's roster, so a website admin
-    // assigns it; it is not offered here.
-    const allowedRoles = [
-      "widget developer",
-      "league",
-      "team side",
-      "public",
-      "player",
-      "coach",
-      "clubhouse manager",
-      "private widget developer",
-    ];
-
-    if (!role || !allowedRoles.includes(role)) {
+    // Sign-up without an invite link only makes Public Access accounts.
+    // Every other account type comes from an invite link made by an admin:
+    // team links (team admins and website admins) and site links for
+    // widget developers (website admins). With a link, the link sets the
+    // account type and the role sent here is ignored.
+    if (!inviteToken && role !== "public") {
       res.status(400).json({
         success: false,
-        message: "Choose a Team Side seat, Public Access, or Public Widget Developer."
+        message: "Sign-up makes Public Access accounts. Other account types need an invite link from an admin."
       });
       return;
     }
@@ -138,6 +130,7 @@ router.post("/sign-in", async (req, res) => {
   email = email.toLowerCase();
   let inviteAccepted = false;
   let inviteTeamName = null;
+  let inviteAccountType = null;
   const params = {
     AuthFlow: "USER_PASSWORD_AUTH",
     ClientId: process.env.COGNITO_APP_CLIENT_ID,
@@ -210,6 +203,7 @@ router.post("/sign-in", async (req, res) => {
         });
       }
       inviteTeamName = invite.teamName;
+      inviteAccountType = invite.teamRole;
 
       const decision = inviteDecisionFor(user, invite);
       if (!decision.ok) {
@@ -217,6 +211,20 @@ router.post("/sign-in", async (req, res) => {
           success: false,
           message: decision.message,
         });
+      }
+
+      if (!decision.alreadyOnTeam && decision.fields.role === "widget developer") {
+        // A website admin's link is the approval: set up the API key first,
+        // the same way approving a developer does.
+        try {
+          await activateInvitedDeveloper(user.user_id, user.email);
+        } catch (keyError) {
+          console.error("Error setting up invited developer:", keyError);
+          return res.status(500).json({
+            success: false,
+            message: "We couldn't set up your developer account. Try again or contact a website admin.",
+          });
+        }
       }
 
       if (!decision.alreadyOnTeam) {
@@ -247,7 +255,9 @@ router.post("/sign-in", async (req, res) => {
           client.release();
         }
       }
-      inviteAccepted = `${user.team_id}` === `${invite.teamId}`;
+      inviteAccepted = invite.teamId == null
+        ? decision.alreadyOnTeam || user.role === decision.fields?.role
+        : `${user.team_id}` === `${invite.teamId}`;
     }
 
     req.session.user = user; // IMPORTANT stores session in req body
@@ -301,6 +311,7 @@ router.post("/sign-in", async (req, res) => {
         },
         inviteAccepted,
         inviteTeamName,
+        inviteAccountType,
       },
     });
   } catch (error) {

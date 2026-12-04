@@ -84,11 +84,14 @@ export function permissionsForSeat(seat) {
 
   switch (seat) {
     case SEATS.LEAGUE_OFFICE:
+      // Front office staff: read every team's roster and make team invite
+      // links for any team. No seat changes, no site admin pages (Admin
+      // Staff, Site Activity, widget approvals).
       return {
         ...teamView,
         myTeam: true,
         everyRoster: true,
-        invites: false,
+        invites: true,
         setSeats: false,
       };
     case SEATS.TEAM_SIDE:

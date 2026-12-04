@@ -7,10 +7,9 @@ import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import pool from "../db.js";
 import dotenv from "dotenv";
-import { createPendingDeveloper } from "./developerService.js";
-import { signupTeamFields } from "../lib/accountLookup.js";
-import { teamSignupLabel, TEAM_MEMBER_ROLE, roleFieldsForAssignedSeat } from "../lib/accountPermissions.js";
-import { InviteError } from "../lib/teamInvite.js";
+import { activateInvitedDeveloper } from "./developerService.js";
+import { TEAM_MEMBER_ROLE, roleFieldsForAssignedSeat } from "../lib/accountPermissions.js";
+import { InviteError, inviteDecisionFor } from "../lib/teamInvite.js";
 import { resolveInvite, consumeInvite } from "./inviteService.js";
 import cognito from "../cognito.js";
 
@@ -175,15 +174,23 @@ export async function signUpUserWithCognito(userData) {
   let { email, password, firstName, lastName, role, inviteToken } = userData;
   email = email.toLowerCase();
 
-  // A person joins a team only through a verified invite, and the invite
-  // (not the sign-up form) sets the account type. The request body cannot
-  // name a team. An invalid invite stops the sign-up before Cognito is called.
-  // A one-person invite only works for the email it was made for.
+  // Without an invite this is always a Public Access account (the sign-up
+  // route refuses anything else). With an invite, the invite (not the form)
+  // sets the account type: a team invite puts the person on that team, and
+  // a site invite makes a widget developer with no team. An invalid invite
+  // stops the sign-up before Cognito is called, and a one-person invite only
+  // works for the email it was made for.
   const invite = inviteToken ? await resolveInvite(inviteToken, email) : null;
-  const inviteFields = invite ? roleFieldsForAssignedSeat(invite.teamRole) : null;
-  if (invite) role = TEAM_MEMBER_ROLE;
-  const teamRole = inviteFields ? inviteFields.teamRole : teamSignupLabel(role);
-  const invitedTeamId = invite ? invite.teamId : null;
+  const siteInvite = Boolean(invite) && invite.teamId == null;
+  let fields = { role: "public", teamId: null, teamRole: null, isAdmin: false };
+  if (invite && !siteInvite) {
+    const seat = roleFieldsForAssignedSeat(invite.teamRole);
+    fields = { role: TEAM_MEMBER_ROLE, teamId: invite.teamId, teamRole: seat.teamRole, isAdmin: seat.isAdmin };
+  } else if (siteInvite) {
+    const decision = inviteDecisionFor({ role: "public" }, invite);
+    if (!decision.ok) throw new InviteError(decision.message, decision.status);
+    fields = { role: decision.fields.role, teamId: null, teamRole: null, isAdmin: false };
+  }
 
   const params = {
     ClientId: process.env.COGNITO_APP_CLIENT_ID,
@@ -200,41 +207,27 @@ export async function signUpUserWithCognito(userData) {
     const cognitoResult = await cognito.signUp(params).promise();
     const cognitoUserId = cognitoResult.UserSub;
 
-    // For widget developers, add to pending table instead of users table
-    if (role === 'widget developer') {
-      // Use existing createPendingDeveloper function
-      await createPendingDeveloper({
-        email,
-        firstName,
-        lastName,
-        cognitoUserId
-      });
-
-      return {
-        userId: null,
-        cognitoUserId,
-        user: null,
-        isDeveloper: true
-      };
-    }
-
-    // League office and site accounts stay off every team.
-    // A team seat keeps the seat chosen at registration, and a verified
-    // invite is the only way that seat is attached to a team here.
-    // An account with a team must keep role "league" (chk_role_team_id);
-    // the seat is stored in team_role.
-    const untrustedTeam = signupTeamFields();
     if (invite) await consumeInvite(invite.inviteId, null);
     const newUser = await createUser({
       cognitoUserId,
       email,
       first: firstName,
       last: lastName,
-      role: invitedTeamId ? TEAM_MEMBER_ROLE : role,
-      teamId: invitedTeamId ?? untrustedTeam.teamId,
-      teamRole: teamRole ?? untrustedTeam.teamRole,
-      isAdmin: inviteFields?.isAdmin ?? false,
+      role: fields.role,
+      teamId: fields.teamId,
+      teamRole: fields.teamRole,
+      isAdmin: fields.isAdmin,
     });
+
+    // A website admin's link is the approval: set up the API key now, the
+    // same way approving a developer does.
+    if (siteInvite) {
+      try {
+        await activateInvitedDeveloper(newUser.user_id, email);
+      } catch (keyError) {
+        console.error(`Error setting up API key for invited developer ${email}:`, keyError);
+      }
+    }
 
     return {
       userId: newUser.user_id,

@@ -18,10 +18,13 @@ import {
   inviteExpiry,
   inviteProblem,
   normalizeInviteEmail,
+  siteInviteSeatLabel,
+  SITE_INVITE_SEATS,
   InviteError,
   INVITE_KINDS,
 } from "../lib/teamInvite.js";
 import { SEATS, resolveAccountSeat } from "../lib/accountPermissions.js";
+import { assignableTeams, isAssignableTeam } from "../lib/assignableTeams.js";
 
 const SECRET = "test-secret";
 const TEAM = "486934a5-8ef5-4441-b55c-ab75be7e2fcf";
@@ -133,6 +136,11 @@ describe("who may invite as what", () => {
     assert.ok(inviteSeatsFor(SEATS.WEBSITE_ADMIN).includes("Player"));
   });
 
+  test("League Office can invite to any team as any team account type", () => {
+    assert.deepEqual(inviteSeatsFor(SEATS.LEAGUE_OFFICE), inviteSeatsFor(SEATS.WEBSITE_ADMIN));
+    assert.ok(inviteSeatsFor(SEATS.LEAGUE_OFFICE).includes("Team Admin"));
+  });
+
   test("team admins can invite as anything below Team Admin", () => {
     const seats = inviteSeatsFor(SEATS.TEAM_ADMIN);
     assert.ok(!seats.includes("Team Admin"));
@@ -140,7 +148,7 @@ describe("who may invite as what", () => {
   });
 
   test("everyone else can't invite", () => {
-    for (const seat of [SEATS.COACH, SEATS.PLAYER, SEATS.LEAGUE_OFFICE, SEATS.PUBLIC]) {
+    for (const seat of [SEATS.COACH, SEATS.PLAYER, SEATS.PUBLIC, SEATS.PUBLIC_WIDGET_DEVELOPER]) {
       assert.deepEqual(inviteSeatsFor(seat), [], seat);
     }
   });
@@ -180,5 +188,83 @@ describe("using an invite with an existing account", () => {
     assert.equal(decision.ok, true);
     assert.equal(decision.alreadyOnTeam, true);
     assert.equal(decision.fields, undefined);
+  });
+});
+
+describe("site invites (no team)", () => {
+  const invite = { teamId: null, teamRole: "Public Widget Developer" };
+
+  test("site invites give Public Widget Developer, League Office or Website Admin", () => {
+    assert.deepEqual(SITE_INVITE_SEATS, ["Public Widget Developer", "League Office", "Website Admin"]);
+    assert.equal(siteInviteSeatLabel("league office"), "League Office");
+    assert.equal(siteInviteSeatLabel("Team Admin"), null);
+    assert.equal(siteInviteSeatLabel("Coach"), null);
+  });
+
+  test("Website Admin, like Team Admin, needs a one-person link", () => {
+    assert.equal(inviteKindAllows("personal", "Website Admin"), true);
+    assert.equal(inviteKindAllows("shared", "Website Admin"), false);
+    assert.equal(inviteKindAllows("shared", "League Office"), true);
+  });
+
+  test("League Office and Website Admin links set the site-wide role", () => {
+    for (const [teamRole, role, seat] of [
+      ["League Office", "league office", SEATS.LEAGUE_OFFICE],
+      ["Website Admin", "admin", SEATS.WEBSITE_ADMIN],
+    ]) {
+      const decision = inviteDecisionFor({ role: "public" }, { teamId: null, teamRole });
+      assert.deepEqual(decision.fields, { role, isAdmin: false, teamRole: null });
+      assert.equal(resolveAccountSeat({ role: decision.fields.role }), seat);
+    }
+  });
+
+  test("a Public account becomes a widget developer", () => {
+    const decision = inviteDecisionFor({ role: "public", team_id: null }, invite);
+    assert.equal(decision.ok, true);
+    assert.deepEqual(decision.fields, { role: "widget developer", isAdmin: false, teamRole: null });
+    assert.equal(resolveAccountSeat({ role: decision.fields.role }), SEATS.PUBLIC_WIDGET_DEVELOPER);
+  });
+
+  test("a retired Team Side account can take one too", () => {
+    assert.equal(inviteDecisionFor({ role: "team side" }, invite).ok, true);
+  });
+
+  test("an existing widget developer keeps their account", () => {
+    const decision = inviteDecisionFor({ role: "widget developer" }, invite);
+    assert.equal(decision.ok, true);
+    assert.equal(decision.alreadyOnTeam, true);
+  });
+
+  test("team members and other site-wide accounts are turned down", () => {
+    for (const user of [
+      { role: "league", team_id: TEAM, team_role: "Coach" },
+      { role: "admin" },
+      { role: "league office" },
+    ]) {
+      const decision = inviteDecisionFor(user, invite);
+      assert.equal(decision.ok, false, user.role);
+      assert.equal(decision.status, 409);
+    }
+  });
+});
+
+describe("teams people can be put on", () => {
+  const team = (name, code, league) => ({ team_name: name, team_code: code, is_league_team: league });
+
+  test("league teams and Johns Hopkins, sorted by name", () => {
+    const teams = [
+      team("York Revolution", "YOR", true),
+      team("ALPB Central Office", "ALPB", false),
+      team("Johns Hopkins", "JHU", false),
+      team(null, "HAG_FLY", false),
+      team("  ", "X", true),
+      team("Charleston Dirty Birds", "WES", true),
+    ];
+    assert.deepEqual(assignableTeams(teams).map((t) => t.team_name), ["Charleston Dirty Birds", "Johns Hopkins", "York Revolution"]);
+  });
+
+  test("ALPB Central Office is not a team people join", () => {
+    assert.equal(isAssignableTeam(team("ALPB Central Office", "ALPB", false)), false);
+    assert.equal(isAssignableTeam(null), false);
   });
 });

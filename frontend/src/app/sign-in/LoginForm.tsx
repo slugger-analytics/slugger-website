@@ -58,10 +58,12 @@ const LoginForm = () => {
 
       if (inviteToken && result.inviteAccepted) {
         toast({
-          title: "Team invite accepted",
+          title: result.inviteTeamName ? "Team invite accepted" : "Invite accepted",
           description: result.inviteTeamName
             ? `You have joined ${result.inviteTeamName}.`
-            : "You have been added to the team.",
+            : result.inviteAccountType === "Public Widget Developer"
+              ? "Your account is now a Public Widget Developer. Your API key is on its way by email."
+              : `Your account is now ${result.inviteAccountType ?? "updated"}.`,
           variant: "success",
         });
       }
@@ -77,7 +79,7 @@ const LoginForm = () => {
       if (signedInPerms.home) {
         router.push("/homepage");
       } else if (signedInPerms.approveSite) {
-        router.push("/pending-developers");
+        router.push("/admin-staff");
       } else {
         router.push("/around-league");
       }

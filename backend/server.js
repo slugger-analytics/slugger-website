@@ -22,6 +22,7 @@ import auth from "./api/auth.js";
 import teamAdmins from "./api/team-admins.js";
 import games from "./api/scores.js";
 import activity from "./api/activity.js";
+import siteInvites from "./api/siteInvites.js";
 const SESSION_SECRET = process.env.SESSION_SECRET;
 
 // Initialize the Express app
@@ -155,6 +156,7 @@ app.use("/api/team-admins", teamAdmins);
 app.use("/api/scores", games);
 
 app.use("/api/activity", activity);
+app.use("/api/site-invites", siteInvites);
 
 // ---------------------------------------------------
 // Root Route

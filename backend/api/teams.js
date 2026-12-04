@@ -13,10 +13,11 @@ import {
 import { getTeamMemberSchema, getTeamSchema } from "../validators/schemas.js";
 import { getUserData } from "../services/widgetService.js";
 import pool from "../db.js";
-import { requireTeamAdmin, refreshUserAdminStatus } from "../middleware/permission-guards.js";
+import { requireTeamAdmin, requireInviter, refreshUserAdminStatus } from "../middleware/permission-guards.js";
 import { requireTeamMembership } from "../middleware/ownership-guards.js";
 import { rejectTeamMemberMove } from "../lib/teamMemberMove.js";
 import { resolveAccountSeat } from "../lib/accountPermissions.js";
+import { assignableTeams, isAssignableTeam } from "../lib/assignableTeams.js";
 import {
   inviteKind,
   inviteKindAllows,
@@ -29,10 +30,11 @@ import { createInvite, resolveInvite, listActiveInvites, cancelInvite } from "..
 
 const router = Router();
 
-// get all teams
+// get all teams; ?assignable=true returns only teams people can be put on
 router.get("/", async (req, res) => {
   try {
-    const teams = await getTeams();
+    const all = await getTeams();
+    const teams = req.query.assignable === "true" ? assignableTeams(all) : all;
     res.status(200).json({
       success: true,
       message: "Teams fetched successfully",
@@ -273,6 +275,12 @@ router.patch(
           message: rejected.message,
         });
       }
+      if (!isAssignableTeam(await getTeam(newTeamId).catch(() => null))) {
+        return res.status(400).json({
+          success: false,
+          message: "Members can only be moved to league teams and Johns Hopkins.",
+        });
+      }
       const updatedMember = await updateMemberTeam(origTeamId, newTeamId, memberId);
       if (!updatedMember) {
         return res.status(404).json({
@@ -295,12 +303,18 @@ router.patch(
 );
 
 // invite a new member to a team
-router.post("/:teamId/invite", refreshUserAdminStatus, requireTeamAdmin, requireTeamMembership, async (req, res) => {
+router.post("/:teamId/invite", refreshUserAdminStatus, requireInviter, requireTeamMembership, async (req, res) => {
   try {
     const teamId = req.params.teamId;
     const team = await getTeam(teamId);
     if (!team) {
       return res.status(404).json({ success: false, message: "Team not found" });
+    }
+    if (!isAssignableTeam(team)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invites can only be made for league teams and Johns Hopkins. Front office staff get a League Office account from the Admin Staff page.",
+      });
     }
 
     // The inviter picks the kind of link and the account type the person joins as.
@@ -347,7 +361,7 @@ router.post("/:teamId/invite", refreshUserAdminStatus, requireTeamAdmin, require
 });
 
 // a team's invite links that can still be used
-router.get("/:teamId/invites", refreshUserAdminStatus, requireTeamAdmin, requireTeamMembership, async (req, res) => {
+router.get("/:teamId/invites", refreshUserAdminStatus, requireInviter, requireTeamMembership, async (req, res) => {
   try {
     const invites = await listActiveInvites(req.params.teamId);
     res.status(200).json({ success: true, data: invites });
@@ -358,7 +372,7 @@ router.get("/:teamId/invites", refreshUserAdminStatus, requireTeamAdmin, require
 });
 
 // cancel one of a team's invite links
-router.delete("/:teamId/invites/:inviteId", refreshUserAdminStatus, requireTeamAdmin, requireTeamMembership, async (req, res) => {
+router.delete("/:teamId/invites/:inviteId", refreshUserAdminStatus, requireInviter, requireTeamMembership, async (req, res) => {
   try {
     const { teamId, inviteId } = req.params;
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -380,7 +394,8 @@ router.post("/validate-invite", async (req, res) => {
     const invite = await resolveInvite(req.body?.inviteToken);
     res.status(200).json({
       success: true,
-      team: {
+      // Site invites (widget developers) have no team.
+      team: invite.teamId == null ? null : {
         team_name: invite.teamName,
         team_id: invite.teamId,
       },

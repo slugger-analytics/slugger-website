@@ -4,7 +4,7 @@
  */
 
 import pool from "../db.js";
-import { resolveAccountSeat, SEATS } from "../lib/accountPermissions.js";
+import { resolveAccountSeat, permissionsForSeat, SEATS } from "../lib/accountPermissions.js";
 
 /**
  * Middleware to refresh user's is_admin status from database
@@ -86,6 +86,20 @@ export const requireTeamAdmin = (req, res, next) => {
   return res.status(403).json({
     success: false,
     message: "Team admin privileges required"
+  });
+};
+
+/**
+ * Middleware for team invite links: team admins (own team), and website
+ * admins and League Office (any team; requireTeamMembership checks which).
+ */
+export const requireInviter = (req, res, next) => {
+  if (permissionsForSeat(resolveAccountSeat(req.session?.user)).invites) {
+    return next();
+  }
+  return res.status(403).json({
+    success: false,
+    message: "Only team admins, League Office and website admins can manage invite links",
   });
 };
 

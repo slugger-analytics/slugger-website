@@ -18,8 +18,6 @@ import {
 } from "../components/ui/select";
 import {
   UserPlus,
-  Link as LinkIcon,
-  Clipboard as ClipboardIcon,
 } from "lucide-react";
 import { useState, useEffect, useCallback } from "react";
 import { useStore } from "@nanostores/react";
@@ -31,31 +29,13 @@ import {
   demoteTeamMember,
   removeTeamMember,
   getTeam,
-  getTeams,
+  getAssignableTeams,
   updateMemberRole,
 } from "@/api/teams";
 import { permissionsForSeat, resolveAccountSeat, seatLabel, SEATS } from "@/lib/accountPermissions";
 
 /** Account types an invite can give. The server checks who may give which. */
 const INVITE_ACCOUNT_TYPES = ["Player", "Coach", "Clubhouse Manager", "Private Widget Developer", "Team Admin"];
-/** One-person links are for one email, once, for 24 hours. Shared links are for anyone, for 7 days. */
-type InviteKind = "personal" | "shared";
-const INVITE_KIND_LABELS: Record<InviteKind, string> = {
-  personal: "One person (24 hours)",
-  shared: "Shared team link (7 days)",
-};
-type ActiveInvite = {
-  inviteId: string;
-  kind: InviteKind;
-  accountType: string;
-  email: string | null;
-  createdAt: string;
-  expiresAt: string;
-  useCount: number;
-  createdBy: string | null;
-};
-const formatInviteTime = (value: string) =>
-  new Date(value).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
 import { createTeamAdminRequest } from "@/api/teamAdmin";
 import {
   DropdownMenu,
@@ -76,27 +56,13 @@ import {
   AlertDialogTrigger,
 } from "@/app/components/ui/alert-dialog"; // UI components for the alert dialog
 import { useToast } from "@/hooks/use-toast";
-import { Input } from "../components/ui/input";
+import { InviteLinksCard, type InviteKind } from "../components/InviteLinksCard";
 import { TeamMember } from "@/data/types";
 import { API_URL } from "@/api/config";
 
 export default function TeamPage() {
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [teamName, setTeamName] = useState<string | null>(null);
-  const [inviteLink, setInviteLink] = useState<string | null>(null);
-  const [inviteAccountType, setInviteAccountType] = useState("Player");
-  const [inviteKind, setInviteKind] = useState<InviteKind>("personal");
-  const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteDetails, setInviteDetails] = useState<{
-    teamName: string;
-    accountType: string;
-    expiresAt: string;
-    kind: InviteKind;
-    email: string | null;
-    inviteId: string;
-  } | null>(null);
-  const [activeInvites, setActiveInvites] = useState<ActiveInvite[]>([]);
-  const [inviteToCancel, setInviteToCancel] = useState<ActiveInvite | null>(null);
   const [numAdmins, setNumAdmins] = useState<number>(0);
   const [dialgoueOpen, setDialogueOpen] = useState<boolean>(false);
   const [hasPendingRequest, setHasPendingRequest] = useState<boolean>(false);
@@ -113,63 +79,14 @@ export default function TeamPage() {
   const [selectedTeamId, setSelectedTeamId] = useState("");
   const activeTeamId = perms.everyRoster ? selectedTeamId : user.teamId;
   const waitingForTeam = !perms.everyRoster && (!user.teamId || String(user.teamId) === "null");
-  // Same rules as the server: only website admins can invite someone as
-  // Team Admin, and only through a one-person link.
-  const inviteAccountTypes = INVITE_ACCOUNT_TYPES.filter(
-    (type) => type !== "Team Admin" || (seat === SEATS.WEBSITE_ADMIN && inviteKind === "personal"),
-  );
-  useEffect(() => {
-    if (!inviteAccountTypes.includes(inviteAccountType)) setInviteAccountType("Player");
-  }, [inviteAccountTypes, inviteAccountType]);
-  // A link shown for one team, kind, person or account type must not linger after any of them changes.
-  useEffect(() => {
-    setInviteLink(null);
-    setInviteDetails(null);
-  }, [activeTeamId, inviteAccountType, inviteKind, inviteEmail]);
-
-  const fetchActiveInvites = useCallback(async () => {
-    if (!perms.invites || !activeTeamId) {
-      setActiveInvites([]);
-      return;
-    }
-    try {
-      const response = await fetch(`${API_URL}/api/teams/${activeTeamId}/invites`, { credentials: "include" });
-      const data = await response.json();
-      setActiveInvites(data.success ? data.data : []);
-    } catch (error) {
-      console.error("Error loading invite links:", error);
-      setActiveInvites([]);
-    }
-  }, [perms.invites, activeTeamId]);
-
-  useEffect(() => {
-    fetchActiveInvites();
-  }, [fetchActiveInvites]);
-
-  const cancelInviteLink = async (invite: ActiveInvite) => {
-    try {
-      const response = await fetch(`${API_URL}/api/teams/${activeTeamId}/invites/${invite.inviteId}`, {
-        method: "DELETE",
-        credentials: "include",
-      });
-      const data = await response.json();
-      if (!data.success) throw new Error(data.message);
-      toast({ title: "Invite link cancelled", variant: "success" });
-      if (inviteDetails?.inviteId === invite.inviteId) {
-        setInviteLink(null);
-        setInviteDetails(null);
-      }
-      fetchActiveInvites();
-    } catch (error) {
-      toast({
-        title: "Couldn't cancel the invite link",
-        description: error instanceof Error ? error.message : undefined,
-        variant: "destructive",
-      });
-    } finally {
-      setInviteToCancel(null);
-    }
-  };
+  // Same rules as the server: only website admins and League Office can
+  // invite someone as Team Admin, and only through a one-person link.
+  const inviteAccountTypesFor = (kind: InviteKind) =>
+    INVITE_ACCOUNT_TYPES.filter(
+      (type) =>
+        type !== "Team Admin" ||
+        ((seat === SEATS.WEBSITE_ADMIN || seat === SEATS.LEAGUE_OFFICE) && kind === "personal"),
+    );
 
   const fetchTeamMembers = useCallback(async () => {
     if (!activeTeamId) return;
@@ -196,7 +113,7 @@ export default function TeamPage() {
     const fetchTeamData = async () => {
       if (perms.everyRoster) {
         try {
-          const allTeams = await getTeams();
+          const allTeams = await getAssignableTeams();
           setTeams(allTeams);
           if (!selectedTeamId && allTeams[0]) setSelectedTeamId(String(allTeams[0].team_id));
         } catch (error) {
@@ -232,57 +149,6 @@ export default function TeamPage() {
   const handleClickRemove = (e: React.MouseEvent<HTMLDivElement>) => {
     e.preventDefault();
     setDialogueOpen(true);
-  };
-
-  const generateInviteLink = async () => {
-    if (!activeTeamId) {
-      toast({ title: "Choose a team first", variant: "destructive" });
-      return;
-    }
-    try {
-      // The invite is for the team on screen: your own team, or the team a
-      // website admin picked. The account type is set here, not by the invitee.
-      const response = await fetch(
-        `${API_URL}/api/teams/${activeTeamId}/invite`,
-        {
-          method: "POST",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            accountType: inviteAccountType,
-            kind: inviteKind,
-            email: inviteKind === "personal" ? inviteEmail : undefined,
-          }),
-        },
-      );
-      const data = await response.json();
-
-      if (data.success) {
-        const link = `${window.location.origin}/register?invite=${data.token}`;
-        setInviteLink(link);
-        setInviteDetails({
-          teamName: data.teamName,
-          accountType: data.accountType,
-          expiresAt: data.expiresAt,
-          kind: data.kind,
-          email: data.email,
-          inviteId: data.inviteId,
-        });
-        fetchActiveInvites();
-      } else {
-        toast({
-          title: "Failed to generate invite link",
-          description: data.message,
-          variant: "destructive",
-        });
-      }
-    } catch (error) {
-      console.error("Error generating invite link:", error);
-      toast({
-        title: "Failed to generate invite link",
-        variant: "destructive",
-      });
-    }
   };
 
   // `fetchTeamMembers` is defined above via `useCallback` so effects can depend on it safely.
@@ -717,156 +583,22 @@ export default function TeamPage() {
                 </div>
               </div>
 
-              {perms.invites && <div className="bg-white rounded-lg shadow-sm border p-6">
-                <div className="flex flex-col items-center gap-4">
-                  <h2 className="text-xl font-semibold">Invite New Members</h2>
-                  <p className="text-gray-500 text-center max-w-md">
-                    {perms.everyRoster
-                      ? `Make an invite link for ${teamName || "the team selected above"}.`
-                      : "Make an invite link for your team."}{" "}
-                    Choose who it&apos;s for and the account type they&apos;ll join as.
-                  </p>
-                  <div className="flex flex-col sm:flex-row flex-wrap justify-center items-center gap-3">
-                    <Select value={inviteKind} onValueChange={(value) => setInviteKind(value as InviteKind)}>
-                      <SelectTrigger className="w-[230px]" aria-label="Kind of invite link">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {(Object.keys(INVITE_KIND_LABELS) as InviteKind[]).map((kind) => (
-                          <SelectItem key={kind} value={kind}>
-                            {INVITE_KIND_LABELS[kind]}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    {inviteKind === "personal" && (
-                      <Input
-                        type="email"
-                        className="w-[260px]"
-                        placeholder="Their email address"
-                        aria-label="Email of the person you're inviting"
-                        value={inviteEmail}
-                        onChange={(event) => setInviteEmail(event.target.value)}
-                      />
-                    )}
-                    <Select value={inviteAccountType} onValueChange={setInviteAccountType}>
-                      <SelectTrigger className="w-[230px]" aria-label="Account type for the invite">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {inviteAccountTypes.map((type) => (
-                          <SelectItem key={type} value={type}>
-                            {type}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <Button
-                      variant="outline"
-                      className="flex items-center gap-2"
-                      onClick={generateInviteLink}
-                      disabled={!activeTeamId || (inviteKind === "personal" && !inviteEmail.trim())}
-                    >
-                      <LinkIcon className="h-4 w-4" />
-                      Generate Invite Link
-                    </Button>
-                  </div>
-
-                  {inviteLink && (
-                    <div className="w-full mt-4">
-                      <div className="p-4 bg-gray-50 rounded-lg border">
-                        <p className="text-sm font-medium text-gray-600 mb-1">
-                          Invite link
-                          {inviteDetails && ` for ${inviteDetails.teamName}, joining as ${inviteDetails.accountType}`}:
-                        </p>
-                        {inviteDetails && (
-                          <p className="text-xs text-gray-500 mb-2">
-                            {inviteDetails.kind === "personal"
-                              ? `Only ${inviteDetails.email} can use this link, once, until ${formatInviteTime(inviteDetails.expiresAt)}.`
-                              : `Anyone with this link can join until ${formatInviteTime(inviteDetails.expiresAt)}. Share it only with the people you mean to invite.`}
-                          </p>
-                        )}
-                        <div className="w-full p-3 bg-white rounded border break-all text-sm font-mono text-gray-700">
-                          {inviteLink}
-                        </div>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          className="flex items-center gap-2 mt-4"
-                          onClick={async () => {
-                            await navigator.clipboard.writeText(inviteLink);
-                            toast({
-                              title: "Invite link copied to clipboard!",
-                              variant: "success",
-                            });
-                          }}
-                        >
-                          <ClipboardIcon className="h-4 w-4" />
-                          Copy to Clipboard
-                        </Button>
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="w-full mt-4">
-                    <h3 className="text-base font-semibold mb-2">Active invite links</h3>
-                    {activeInvites.length === 0 ? (
-                      <p className="text-sm text-gray-500">No invite links are active for this team.</p>
-                    ) : (
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-sm" aria-label="Active invite links">
-                          <thead>
-                            <tr className="text-left text-gray-500 border-b">
-                              <th className="py-2 pr-3 font-medium">For</th>
-                              <th className="py-2 pr-3 font-medium">Account type</th>
-                              <th className="py-2 pr-3 font-medium">Made by</th>
-                              <th className="py-2 pr-3 font-medium">Expires</th>
-                              <th className="py-2 pr-3 font-medium">Used</th>
-                              <th className="py-2" />
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {activeInvites.map((invite) => (
-                              <tr key={invite.inviteId} className="border-b last:border-0">
-                                <td className="py-2 pr-3">
-                                  {invite.kind === "personal" ? invite.email : "Anyone with the link"}
-                                </td>
-                                <td className="py-2 pr-3">{invite.accountType}</td>
-                                <td className="py-2 pr-3">{invite.createdBy ?? "—"}</td>
-                                <td className="py-2 pr-3 whitespace-nowrap">{formatInviteTime(invite.expiresAt)}</td>
-                                <td className="py-2 pr-3">{invite.useCount}</td>
-                                <td className="py-2 text-right">
-                                  <Button variant="outline" size="sm" onClick={() => setInviteToCancel(invite)}>
-                                    Cancel
-                                  </Button>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
-                </div>
-                <AlertDialog open={inviteToCancel !== null} onOpenChange={(open) => !open && setInviteToCancel(null)}>
-                  <AlertDialogContent>
-                    <AlertDialogHeader>
-                      <AlertDialogTitle>Cancel this invite link?</AlertDialogTitle>
-                      <AlertDialogDescription>
-                        {inviteToCancel?.kind === "personal"
-                          ? `${inviteToCancel?.email} won't be able to use it to join.`
-                          : "Nobody will be able to use it to join. People who already joined stay on the team."}
-                      </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                      <AlertDialogCancel>Keep it</AlertDialogCancel>
-                      <AlertDialogAction onClick={() => inviteToCancel && cancelInviteLink(inviteToCancel)}>
-                        Cancel link
-                      </AlertDialogAction>
-                    </AlertDialogFooter>
-                  </AlertDialogContent>
-                </AlertDialog>
-              </div>}
+              {perms.invites && (
+                <InviteLinksCard
+                  apiBase={activeTeamId ? `${API_URL}/api/teams/${activeTeamId}` : null}
+                  title="Invite New Members"
+                  description={
+                    <>
+                      {perms.everyRoster
+                        ? `Make an invite link for ${teamName || "the team selected above"}.`
+                        : "Make an invite link for your team."}{" "}
+                      Choose who it&apos;s for and the account type they&apos;ll join as.
+                    </>
+                  }
+                  accountTypesFor={inviteAccountTypesFor}
+                  emptyText="No invite links are active for this team."
+                />
+              )}
 
               {false && user.teamId && (
                 <div className="bg-white rounded-lg shadow-sm border p-6 mt-8">

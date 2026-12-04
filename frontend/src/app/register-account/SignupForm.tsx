@@ -12,14 +12,6 @@ import {
 } from "@/app/components/ui/card";
 import { Input } from "@/app/components/ui/input";
 import { Label } from "@/app/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/app/components/ui/select";
 import { Separator } from "@/app/components/ui/separator";
 import LogoButton from "../components/navbar/LogoButton";
 import dynamic from "next/dynamic";
@@ -50,7 +42,8 @@ export function SignupForm() {
   // A one-person invite only works for this email, so the field is locked to it.
   const [invitedEmail, setInvitedEmail] = useState<string | null>(null);
   const { toast } = useToast();
-  const [accountType, setAccountType] = useState("");
+  // A valid invite sets the account type; without one, sign-up makes a Public Access account.
+  const hasInvite = invitedAccountType !== null;
 
   useEffect(() => {
     const fetchInvitedTeam = async () => {
@@ -113,26 +106,6 @@ export function SignupForm() {
       return;
     }
 
-    // Checks if a valid account type has been selected by the user
-    if (!(data["account-type"] as RoleType)) {
-      toast({
-        title: "Invalid account type",
-        description: "Please select a valid account type",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    // Checks if the user is trying to create an admin account without permission
-    if (data["account-type"] === "admin") {
-      toast({
-        title: "You must have permission from an administrator to create an admin account",
-        description: "Please select a different account type",
-        variant: "destructive",
-      });
-      return;
-    }
-
     const searchParams = new URLSearchParams(window.location.search);
     const inviteToken = searchParams.get("invite");
 
@@ -142,8 +115,8 @@ export function SignupForm() {
         password: data["password"] as string,
         firstName: data["first-name"] as string,
         lastName: data["last-name"] as string,
-        role: data["account-type"] as RoleType,
-        teamId: invitedTeam ? invitedTeam.team_id : undefined,
+        // With an invite the server sets the account type from the link.
+        role: (hasInvite ? (invitedTeam ? "league" : "widget developer") : "public") as RoleType,
         inviteToken: inviteToken || undefined,
       };
 
@@ -153,11 +126,7 @@ export function SignupForm() {
           "Account created! Please check your email for confirmation code.",
         textClass: "text-green-600",
       });
-      const isDeveloper = userData.role === "widget developer";
-      setTimeout(() => router.push(
-        `/confirm?email=${encodeURIComponent(userData.email)}${isDeveloper ? '&type=developer' : ''}`),
-        isDeveloper ? 2000 : 200
-      );
+      setTimeout(() => router.push(`/confirm?email=${encodeURIComponent(userData.email)}`), 200);
     } catch (error) {
       setSubmitStatus({
         message:
@@ -185,20 +154,15 @@ export function SignupForm() {
           <div className="mb-4 p-4 bg-red-50 rounded-md">
             <p className="text-sm text-red-700">{inviteProblem}</p>
             <p className="text-xs text-red-600 mt-1">
-              You can still create an account below, but it won&apos;t be added to a team.
+              You can still create a Public Access account below.
             </p>
           </div>
         )}
-        {invitedTeam && (
+        {hasInvite && (
           <div className="mb-4 p-4 bg-blue-50 rounded-md">
             <p className="text-sm text-blue-600">
-              You&apos;ve been invited to join <strong>{invitedTeam.team_name}</strong>
-              {invitedAccountType && (
-                <>
-                  {" "}as a <strong>{invitedAccountType}</strong>
-                </>
-              )}
-              .
+              You&apos;ve been invited to join <strong>{invitedTeam ? invitedTeam.team_name : "SLUGGER"}</strong>
+              {" "}as a <strong>{invitedAccountType}</strong>.
             </p>
             {invitedEmail && (
               <p className="text-xs text-blue-600 mt-1">
@@ -270,38 +234,11 @@ export function SignupForm() {
               />
             </div>
             <Separator className="my-4" />
-            {!invitedTeam ? (
-              <div className="flex flex-col space-y-1.5">
-                <Select
-                  value={accountType || undefined}
-                  onValueChange={setAccountType}
-                  required={true}
-                >
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Select an account type" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      <SelectItem value="team side">Team Side</SelectItem>
-                      <SelectItem value="widget developer">Site Side</SelectItem>
-                      <SelectItem value="public">Public Access Account</SelectItem>
-                      {/*<SelectItem value="master">Master</SelectItem>
-                      <SelectItem value="admin">Admin</SelectItem>
-                      */}
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-                <input type="hidden" name="account-type" value={accountType} />
-              </div>
-            ) : (
-              <div className="flex flex-col space-y-1.5">
-                <p className="text-sm text-gray-600">
-                  Your account type is set by your invite
-                  {invitedAccountType ? `: ${invitedAccountType}` : ""}. Your team admin can change it later.
-                </p>
-                <input type="hidden" name="account-type" value="league" />
-              </div>
-            )}
+            <p className="text-sm text-gray-600">
+              {hasInvite
+                ? `Your account type is set by your invite: ${invitedAccountType}.`
+                : "This creates a Public Access account. Team and widget developer accounts need an invite link from an admin."}
+            </p>
           </div>
           <SubmitButton btnText="Sign up" className="mt-8" />
         </form>

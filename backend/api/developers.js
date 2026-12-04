@@ -1,14 +1,11 @@
 import { Router } from "express";
 import {
-  approveDeveloper,
-  declineDeveloper,
-  getPendingDevelopers,
   getAllDevelopersWithWidgets,
   getAllApprovedWidgets,
   updateDeveloperWidgetRole,
 } from "../services/developerService.js";
 import { requireSiteAdmin } from "../middleware/permission-guards.js";
-import { parseApprovalRequestId, mapApprovalServiceError } from "../lib/accountApproval.js";
+import { mapApprovalServiceError } from "../lib/accountApproval.js";
 import { isAssignableWidgetRole } from "../lib/widgetAssignment.js";
 
 const router = Router();
@@ -30,64 +27,6 @@ function handleServiceError(error, res, context) {
 }
 
 // ─── Routes ─────────────────────────────────────────────────────────────────
-
-/**
- * POST /developers/pending/:developerId/approve
- * Approve a pending developer and send them their API key.
- */
-router.post("/pending/:developerId/approve", requireSiteAdmin, async (req, res) => {
-  const id = parseApprovalRequestId(req.params.developerId);
-  if (!id) {
-    return res.status(400).json({ success: false, message: "Invalid developer ID." });
-  }
-
-  try {
-    const result = await approveDeveloper(id);
-    console.info(`[developers] approve — developer ${id} approved`);
-    const message = result.emailSent
-      ? "Developer approved and API key sent."
-      : "Developer approved. API key created but email could not be sent.";
-    return res.status(200).json({
-      success: true,
-      message,
-      data: result,
-    });
-  } catch (error) {
-    return handleServiceError(error, res, `approve(${id})`);
-  }
-});
-
-/**
- * POST /developers/pending/:developerId/decline
- * Decline a pending developer.
- */
-router.post("/pending/:developerId/decline", requireSiteAdmin, async (req, res) => {
-  const id = parseApprovalRequestId(req.params.developerId);
-  if (!id) {
-    return res.status(400).json({ success: false, message: "Invalid developer ID." });
-  }
-
-  try {
-    await declineDeveloper(id);
-    console.info(`[developers] decline — developer ${id} declined`);
-    return res.status(200).json({ success: true, message: "Developer declined." });
-  } catch (error) {
-    return handleServiceError(error, res, `decline(${id})`);
-  }
-});
-
-/**
- * GET /developers/pending
- * Fetch all pending developers awaiting approval.
- */
-router.get("/pending", requireSiteAdmin, async (req, res) => {
-  try {
-    const result = await getPendingDevelopers();
-    return res.status(200).json({ success: true, data: result });
-  } catch (error) {
-    return handleServiceError(error, res, "getPendingDevelopers");
-  }
-});
 
 /**
  * GET /developers/widgets

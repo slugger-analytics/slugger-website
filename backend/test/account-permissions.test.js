@@ -120,10 +120,10 @@ describe("permissionsForSeat", () => {
     assert.equal(perms.home, true);
   });
 
-  test("league office can read every roster and cannot change seats", () => {
+  test("league office reads every roster and invites to teams, but can't change seats or use site admin pages", () => {
     const perms = permissionsForSeat(SEATS.LEAGUE_OFFICE);
     assert.equal(perms.everyRoster, true);
-    assert.equal(perms.invites, false);
+    assert.equal(perms.invites, true);
     assert.equal(perms.setSeats, false);
     assert.equal(perms.approveSite, false);
   });

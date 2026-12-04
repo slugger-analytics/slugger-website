@@ -16,7 +16,7 @@ import {
 const SCHEMA_SQL = `
   CREATE TABLE IF NOT EXISTS team_invites (
     invite_id UUID PRIMARY KEY,
-    team_id UUID NOT NULL REFERENCES team(team_id) ON DELETE CASCADE,
+    team_id UUID REFERENCES team(team_id) ON DELETE CASCADE,
     team_role TEXT NOT NULL,
     kind TEXT NOT NULL CHECK (kind IN ('personal', 'shared')),
     email TEXT,
@@ -31,6 +31,8 @@ const SCHEMA_SQL = `
     CHECK (kind = 'shared' OR email IS NOT NULL)
   );
   CREATE INDEX IF NOT EXISTS team_invites_team_id_idx ON team_invites (team_id);
+  -- Site invites (widget developers) have no team.
+  ALTER TABLE team_invites ALTER COLUMN team_id DROP NOT NULL;
 `;
 
 let schemaReady = null;
@@ -74,16 +76,19 @@ export async function resolveInvite(token, email) {
   const { rows } = await pool.query(
     `SELECT i.*, t.team_name
        FROM team_invites i
-       JOIN team t ON t.team_id = i.team_id
+       LEFT JOIN team t ON t.team_id = i.team_id
       WHERE i.invite_id = $1`,
     [inviteId],
   );
   const row = rows[0];
+  if (row && row.team_id && !row.team_name) {
+    throw new InviteError("The team in this invite no longer exists.", 404);
+  }
   const problem = inviteProblem(row, email);
   if (problem) throw new InviteError(problem.message, problem.status);
   return {
     inviteId: row.invite_id,
-    teamId: String(row.team_id),
+    teamId: row.team_id == null ? null : String(row.team_id),
     teamName: row.team_name,
     teamRole: row.team_role,
     kind: row.kind,
@@ -114,7 +119,7 @@ export async function consumeInvite(inviteId, userId, db = pool) {
   }
 }
 
-/** Invites for a team that can still be used, newest first. */
+/** Invites for a team (or, with null, site invites) that can still be used, newest first. */
 export async function listActiveInvites(teamId) {
   await ensureInviteSchema();
   const { rows } = await pool.query(
@@ -123,7 +128,7 @@ export async function listActiveInvites(teamId) {
             u.email AS created_by_email
        FROM team_invites i
        LEFT JOIN users u ON u.user_id = i.created_by
-      WHERE i.team_id = $1
+      WHERE i.team_id IS NOT DISTINCT FROM $1::uuid
         AND i.cancelled_at IS NULL
         AND i.expires_at > NOW()
         AND (i.kind = 'shared' OR i.used_at IS NULL)
@@ -142,14 +147,14 @@ export async function listActiveInvites(teamId) {
   }));
 }
 
-/** Cancels one of a team's invites. Returns false if the team has no such invite. */
+/** Cancels one of a team's invites (or, with null, a site invite). Returns false if there is no such invite. */
 export async function cancelInvite(teamId, inviteId, userId) {
   await ensureInviteSchema();
   const { rowCount } = await pool.query(
     `UPDATE team_invites
         SET cancelled_at = COALESCE(cancelled_at, NOW()),
             cancelled_by = COALESCE(cancelled_by, $3)
-      WHERE invite_id = $1 AND team_id = $2`,
+      WHERE invite_id = $1 AND team_id IS NOT DISTINCT FROM $2::uuid`,
     [inviteId, teamId, userRef(userId)],
   );
   return rowCount > 0;

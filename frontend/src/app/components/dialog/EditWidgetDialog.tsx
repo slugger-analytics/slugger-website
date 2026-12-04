@@ -31,7 +31,7 @@ import { ClipboardIcon } from "lucide-react";
 import CategorySelector from "../dashboard/category-selector";
 import { CategoryType } from "@/data/types";
 import { addWidgetCollaborator, getWidgetCollaborators, getWidgetTeamAccess, updateWidgetTeamAccess } from "@/api/widget";
-import { getTeams } from "@/api/teams";
+import { getAssignableTeams } from "@/api/teams";
 import {
   Accordion,
   AccordionContent,
@@ -113,7 +113,7 @@ const EditWidgetDialog: React.FC<EditWidgetDialogProps> = ({
       const fetchTeams = async () => {
         setIsLoadingTeams(true);
         try {
-          const teamsData = await getTeams();
+          const teamsData = await getAssignableTeams();
           setTeams(teamsData);
         } catch (error) {
           console.error("Error fetching teams:", error);

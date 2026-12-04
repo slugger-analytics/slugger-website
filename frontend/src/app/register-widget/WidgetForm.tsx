@@ -28,7 +28,7 @@ import { Textarea } from "../components/ui/textarea";
 import { $user } from "@/lib/userStore";
 import { permissionsForSeat, resolveAccountSeat } from "@/lib/accountPermissions";
 import { useToast } from "@/hooks/use-toast";
-import { getTeams } from "@/api/teams";
+import { getAssignableTeams } from "@/api/teams";
 import { Checkbox } from "@/app/components/ui/checkbox";
 import { RegisterWidgetDataType } from "@/data/types";
 
@@ -64,7 +64,7 @@ export function WidgetForm() {
   useEffect(() => {
     const fetchTeams = async () => {
       try {
-        const teamsData = await getTeams();
+        const teamsData = await getAssignableTeams();
         setTeams(teamsData);
       } catch (error) {
         console.error("Error fetching teams:", error);
