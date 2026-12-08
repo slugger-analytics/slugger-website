@@ -80,6 +80,7 @@ export function permissionsForSeat(seat) {
     apiDocs: false,
     createPrivateWidget: false,
     approveSite: false,
+    staffPage: false,
   };
 
   switch (seat) {
@@ -93,6 +94,7 @@ export function permissionsForSeat(seat) {
         everyRoster: true,
         invites: true,
         setSeats: false,
+        staffPage: true,
       };
     case SEATS.TEAM_SIDE:
       return teamView;
@@ -132,6 +134,7 @@ export function permissionsForSeat(seat) {
         invites: true,
         setSeats: true,
         approveSite: true,
+        staffPage: true,
       };
     default:
       return {
@@ -148,6 +151,7 @@ export function permissionsForSeat(seat) {
         apiDocs: false,
         createPrivateWidget: false,
         approveSite: false,
+        staffPage: false,
       };
   }
 }

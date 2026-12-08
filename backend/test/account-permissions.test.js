@@ -129,6 +129,15 @@ describe("permissionsForSeat", () => {
   });
 });
 
+describe("staff page access", () => {
+  test("only website admins and League Office get the staff page", () => {
+    for (const seat of Object.values(SEATS)) {
+      const expected = seat === SEATS.WEBSITE_ADMIN || seat === SEATS.LEAGUE_OFFICE;
+      assert.equal(permissionsForSeat(seat).staffPage, expected, seat);
+    }
+  });
+});
+
 describe("teamSignupLabel", () => {
   test("registration can store a team seat, but not team admin", () => {
     assert.equal(teamSignupLabel("player"), "Player");

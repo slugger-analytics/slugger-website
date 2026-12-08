@@ -1,23 +1,21 @@
 "use client";
 
 /**
- * Admin Staff (website admins only): the site-wide accounts, and invite
- * links that create them. Public sign-up only makes Public Access accounts;
- * everyone else comes from a link, either here or from a team's Teams page.
+ * Staff page. Website admins see it as Admin Staff: every site-wide account
+ * and links to create any of them. League Office sees it as League Staff:
+ * their League Office colleagues and links to invite more League Office
+ * staff. The server applies the same limits (staffScopeFor).
  */
 
 import { useEffect, useState } from "react";
+import { useStore } from "@nanostores/react";
 import { AppSidebar } from "@/app/components/app-sidebar";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/app/components/ui/sidebar";
 import ProtectedRoute from "../components/ProtectedRoutes";
 import { InviteLinksCard, type InviteKind } from "../components/InviteLinksCard";
 import { API_URL } from "@/api/config";
-
-/** Site-wide account types a link can give. The server checks the same rules. */
-const SITE_ACCOUNT_TYPES = ["Public Widget Developer", "League Office", "Website Admin"];
-/** Website Admin is only given through a one-person link. */
-const siteAccountTypesFor = (kind: InviteKind) =>
-  SITE_ACCOUNT_TYPES.filter((type) => type !== "Website Admin" || kind === "personal");
+import { $user } from "@/lib/userStore";
+import { resolveAccountSeat, SEATS } from "@/lib/accountPermissions";
 
 type StaffAccount = {
   userId: number;
@@ -27,7 +25,45 @@ type StaffAccount = {
   lastSignInAt: string | null;
 };
 
+/** What each viewer sees. Website Admin is only given through a one-person link. */
+const VIEWS = {
+  admin: {
+    heading: "Admin Staff",
+    subheading: "Website admins, League Office (front office staff) and Public Widget Developers.",
+    inviteTitle: "Invite Staff",
+    inviteDescription:
+      "Public sign-up only makes Public Access accounts. Send a link to give someone a site-wide account. Widget developers get their API key by email when they join.",
+    accountTypes: ["Public Widget Developer", "League Office", "Website Admin"],
+    accountTypeHelp:
+      "Public Widget Developer: builds public widgets and gets an API key. League Office: front office staff; reads every team's roster and invites people to teams. Website Admin: full control of the site, and can only be given on a one-person link.",
+    listTitle: "Site-wide accounts",
+    emptyLinks: "No staff invite links are active.",
+  },
+  league: {
+    heading: "League Staff",
+    subheading: "League Office accounts for ALPB front office staff.",
+    inviteTitle: "Invite League Staff",
+    inviteDescription: "Send a link to give a front office colleague a League Office account.",
+    accountTypes: ["League Office"],
+    accountTypeHelp:
+      "League Office: reads every team's roster, invites people to teams, and invites other league staff.",
+    listTitle: "League Office accounts",
+    emptyLinks: "No League Office invite links are active.",
+  },
+};
+
 export default function AdminStaffPage() {
+  const user = useStore($user);
+  const seat = resolveAccountSeat({
+    role: user.role,
+    is_admin: user.is_admin,
+    teamId: user.teamId,
+    teamRole: typeof user.teamRole === "string" ? user.teamRole : undefined,
+  });
+  const view = seat === SEATS.LEAGUE_OFFICE ? VIEWS.league : VIEWS.admin;
+  const accountTypesFor = (kind: InviteKind) =>
+    view.accountTypes.filter((type) => type !== "Website Admin" || kind === "personal");
+
   const [staff, setStaff] = useState<StaffAccount[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -39,39 +75,38 @@ export default function AdminStaffPage() {
         setStaff(data.data);
       })
       .catch((error) => setProblem(error instanceof Error ? error.message : "Couldn't load staff accounts"));
-  }, []);
+  }, [seat]);
 
   return (
-    <ProtectedRoute permission="approveSite">
+    <ProtectedRoute permission="staffPage">
       <SidebarProvider>
         <AppSidebar />
         <SidebarInset>
           <SidebarTrigger />
           <div className="container mx-auto p-8 max-w-5xl">
-            <h1 className="text-3xl mb-2 text-center">Admin Staff</h1>
-            <p className="text-center text-gray-500 mb-8">
-              Website admins, League Office (front office staff) and Public Widget Developers.
-            </p>
+            <h1 className="text-3xl mb-2 text-center">{view.heading}</h1>
+            <p className="text-center text-gray-500 mb-8">{view.subheading}</p>
 
             <div className="mb-10">
               <InviteLinksCard
                 apiBase={`${API_URL}/api/site-invites`}
-                title="Invite Staff"
-                description="Public sign-up only makes Public Access accounts. Send a link to give someone a site-wide account. Website Admin needs a one-person link. Widget developers get their API key by email when they join."
-                accountTypesFor={siteAccountTypesFor}
-                emptyText="No staff invite links are active."
+                title={view.inviteTitle}
+                description={view.inviteDescription}
+                accountTypesFor={accountTypesFor}
+                accountTypeHelp={view.accountTypeHelp}
+                emptyText={view.emptyLinks}
               />
             </div>
 
             <div className="bg-white rounded-lg shadow-sm border p-6">
-              <h2 className="text-xl font-semibold mb-4">Site-wide accounts</h2>
+              <h2 className="text-xl font-semibold mb-4">{view.listTitle}</h2>
               {problem ? (
                 <p className="text-sm text-red-600">{problem}</p>
               ) : staff.length === 0 ? (
-                <p className="text-sm text-gray-500">No site-wide accounts yet.</p>
+                <p className="text-sm text-gray-500">No accounts yet.</p>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="w-full text-sm" aria-label="Site-wide accounts">
+                  <table className="w-full text-sm" aria-label={view.listTitle}>
                     <thead>
                       <tr className="text-left text-gray-500 border-b">
                         <th className="py-2 pr-3 font-medium">Name</th>
@@ -88,7 +123,10 @@ export default function AdminStaffPage() {
                           <td className="py-2 pr-3">{account.accountType}</td>
                           <td className="py-2 whitespace-nowrap">
                             {account.lastSignInAt
-                              ? new Date(account.lastSignInAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })
+                              ? new Date(account.lastSignInAt).toLocaleString("en-US", {
+                                  dateStyle: "medium",
+                                  timeStyle: "short",
+                                })
                               : "Never"}
                           </td>
                         </tr>

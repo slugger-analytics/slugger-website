@@ -119,8 +119,11 @@ export async function consumeInvite(inviteId, userId, db = pool) {
   }
 }
 
-/** Invites for a team (or, with null, site invites) that can still be used, newest first. */
-export async function listActiveInvites(teamId) {
+/**
+ * Invites for a team (or, with null, site invites) that can still be used,
+ * newest first. `teamRoles` limits them to those account types.
+ */
+export async function listActiveInvites(teamId, teamRoles = null) {
   await ensureInviteSchema();
   const { rows } = await pool.query(
     `SELECT i.invite_id, i.kind, i.team_role, i.email, i.created_at, i.expires_at, i.use_count,
@@ -132,8 +135,9 @@ export async function listActiveInvites(teamId) {
         AND i.cancelled_at IS NULL
         AND i.expires_at > NOW()
         AND (i.kind = 'shared' OR i.used_at IS NULL)
+        AND ($2::text[] IS NULL OR i.team_role = ANY($2::text[]))
       ORDER BY i.created_at DESC`,
-    [teamId],
+    [teamId, teamRoles],
   );
   return rows.map((row) => ({
     inviteId: row.invite_id,
@@ -147,15 +151,19 @@ export async function listActiveInvites(teamId) {
   }));
 }
 
-/** Cancels one of a team's invites (or, with null, a site invite). Returns false if there is no such invite. */
-export async function cancelInvite(teamId, inviteId, userId) {
+/**
+ * Cancels one of a team's invites (or, with null, a site invite), limited to
+ * `teamRoles` when given. Returns false if there is no such invite.
+ */
+export async function cancelInvite(teamId, inviteId, userId, teamRoles = null) {
   await ensureInviteSchema();
   const { rowCount } = await pool.query(
     `UPDATE team_invites
         SET cancelled_at = COALESCE(cancelled_at, NOW()),
             cancelled_by = COALESCE(cancelled_by, $3)
-      WHERE invite_id = $1 AND team_id IS NOT DISTINCT FROM $2::uuid`,
-    [inviteId, teamId, userRef(userId)],
+      WHERE invite_id = $1 AND team_id IS NOT DISTINCT FROM $2::uuid
+        AND ($4::text[] IS NULL OR team_role = ANY($4::text[]))`,
+    [inviteId, teamId, userRef(userId), teamRoles],
   );
   return rowCount > 0;
 }

@@ -20,6 +20,7 @@ import {
   normalizeInviteEmail,
   siteInviteSeatLabel,
   SITE_INVITE_SEATS,
+  staffScopeFor,
   InviteError,
   INVITE_KINDS,
 } from "../lib/teamInvite.js";
@@ -266,5 +267,23 @@ describe("teams people can be put on", () => {
   test("ALPB Central Office is not a team people join", () => {
     assert.equal(isAssignableTeam(team("ALPB Central Office", "ALPB", false)), false);
     assert.equal(isAssignableTeam(null), false);
+  });
+});
+
+describe("what each staff page viewer may do", () => {
+  test("website admins invite and see every site-wide account type", () => {
+    const scope = staffScopeFor(SEATS.WEBSITE_ADMIN);
+    assert.deepEqual(scope.inviteTypes, ["Public Widget Developer", "League Office", "Website Admin"]);
+    assert.deepEqual([...scope.listRoles].sort(), ["admin", "league office", "widget developer"]);
+  });
+
+  test("League Office invites and sees League Office only", () => {
+    assert.deepEqual(staffScopeFor(SEATS.LEAGUE_OFFICE), { inviteTypes: ["League Office"], listRoles: ["league office"] });
+  });
+
+  test("everyone else gets nothing", () => {
+    for (const seat of [SEATS.TEAM_ADMIN, SEATS.COACH, SEATS.PUBLIC, SEATS.PUBLIC_WIDGET_DEVELOPER]) {
+      assert.deepEqual(staffScopeFor(seat), { inviteTypes: [], listRoles: [] }, seat);
+    }
   });
 });

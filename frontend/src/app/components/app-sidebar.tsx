@@ -59,7 +59,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       isActive: true,
     },
     {
-      title: "Admin Staff",
+      // Same page: Admin Staff for website admins, League Staff for League Office.
+      title: effectiveSeat === SEATS.LEAGUE_OFFICE ? "League Staff" : "Admin Staff",
       url: "/admin-staff",
       icon: Users,
       isActive: false,

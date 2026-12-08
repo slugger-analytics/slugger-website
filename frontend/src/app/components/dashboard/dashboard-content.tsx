@@ -15,6 +15,8 @@ export default function DashboardContent() {
   const { widgets } = useQueryWidgets();
   const user = useStore($user);
   const { loading } = useAuth();
+  // Only website admins can filter to hidden (private) widgets.
+  const isSiteAdmin = user.role?.toLowerCase() === "admin";
   return (
     <div className="max-w-full pb-8">
       {widgets.length > 0 && (
@@ -24,7 +26,7 @@ export default function DashboardContent() {
             <h2 className="text-2xl font-semibold mb-6">Widgets</h2>
             <div className="flex justify-center w-full">
               <Search />
-              <VisibilityFilter />
+              {isSiteAdmin && <VisibilityFilter />}
               <FilterDropdown />
               <SortDropdown />
             </div>

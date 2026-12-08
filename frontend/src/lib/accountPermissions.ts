@@ -32,6 +32,8 @@ export type AccountPermissions = {
   apiDocs: boolean;
   createPrivateWidget: boolean;
   approveSite: boolean;
+  /** Staff page: Admin Staff for website admins, League Staff for League Office. */
+  staffPage: boolean;
 };
 
 const TEAM_SEATS = new Set<string>([
@@ -97,12 +99,14 @@ export function permissionsForSeat(seat: AccountSeat): AccountPermissions {
     apiDocs: false,
     createPrivateWidget: false,
     approveSite: false,
+    staffPage: false,
   };
 
   switch (seat) {
     case SEATS.LEAGUE_OFFICE:
       // Front office staff: every roster, and team invite links for any team.
-      return { ...teamView, everyRoster: true, invites: true };
+      // League Staff page: their League Office colleagues, and links to invite more.
+      return { ...teamView, everyRoster: true, invites: true, staffPage: true };
     case SEATS.TEAM_SIDE:
       return teamView;
     case SEATS.PLAYER:
@@ -139,6 +143,7 @@ export function permissionsForSeat(seat: AccountSeat): AccountPermissions {
         invites: true,
         setSeats: true,
         approveSite: true,
+        staffPage: true,
       };
     default:
       return {
@@ -155,6 +160,7 @@ export function permissionsForSeat(seat: AccountSeat): AccountPermissions {
         apiDocs: false,
         createPrivateWidget: false,
         approveSite: false,
+        staffPage: false,
       };
   }
 }

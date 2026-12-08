@@ -36,7 +36,10 @@ export default function Widgets() {
   const sortBy = useStore($sortBy);
   const sortDirection = useStore($sortDirection);
   const timeFrame = useStore($timeFrame);
-  const visibilityFilter = useStore($visibilityFilter);
+  // Only website admins have the visibility filter; for everyone else a
+  // filter left over from an earlier session must not hide widgets.
+  const storedVisibilityFilter = useStore($visibilityFilter);
+  const visibilityFilter = user.role?.toLowerCase() === "admin" ? storedVisibilityFilter : "all";
   const recentWidgetIds = useStore($recentWidgetIds);
 
   /**

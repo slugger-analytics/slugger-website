@@ -597,6 +597,7 @@ export default function TeamPage() {
                   }
                   accountTypesFor={inviteAccountTypesFor}
                   emptyText="No invite links are active for this team."
+                  accountTypeHelp="Player and Coach: this team's roster and widgets. Clubhouse Manager: the clubhouse tools. Private Widget Developer: builds widgets for this team. Team Admin: also invites and manages members, and can only be given on a one-person link."
                 />
               )}
 

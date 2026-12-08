@@ -54,6 +54,22 @@ export function inviteSeatLabel(value) {
   return ASSIGNABLE_TEAM_SEATS.find((seat) => seat.toLowerCase() === wanted) ?? null;
 }
 
+/**
+ * What a viewer of the staff page may do. Website admins (Admin Staff) see
+ * and invite every site-wide account type. League Office (League Staff)
+ * sees and invites League Office only. Anyone else gets nothing.
+ * @returns {{ inviteTypes: string[], listRoles: string[] }}
+ */
+export function staffScopeFor(seat) {
+  if (seat === SEATS.WEBSITE_ADMIN) {
+    return { inviteTypes: [...SITE_INVITE_SEATS], listRoles: Object.values(SITE_SEAT_ROLES) };
+  }
+  if (seat === SEATS.LEAGUE_OFFICE) {
+    return { inviteTypes: ["League Office"], listRoles: [SITE_SEAT_ROLES["League Office"]] };
+  }
+  return { inviteTypes: [], listRoles: [] };
+}
+
 /** The stored label for a requested site account type, or null. */
 export function siteInviteSeatLabel(value) {
   const wanted = String(value || "").trim().toLowerCase();
