@@ -72,12 +72,6 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       isActive: false,
     },
     {
-      title: "Team Admins",
-      url: "/team-admins",
-      icon: Users,
-      isActive: false,
-    },
-    {
       title: "Site Activity",
       url: "/site-activity",
       icon: Activity,

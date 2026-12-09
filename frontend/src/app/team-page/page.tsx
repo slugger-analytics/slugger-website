@@ -17,7 +17,6 @@ import {
   SelectValue,
 } from "../components/ui/select";
 import {
-  UserPlus,
 } from "lucide-react";
 import { useState, useEffect, useCallback } from "react";
 import { useStore } from "@nanostores/react";
@@ -36,7 +35,6 @@ import { permissionsForSeat, resolveAccountSeat, seatLabel, SEATS } from "@/lib/
 
 /** Account types an invite can give. The server checks who may give which. */
 const INVITE_ACCOUNT_TYPES = ["Player", "Coach", "Clubhouse Manager", "Private Widget Developer", "Team Admin"];
-import { createTeamAdminRequest } from "@/api/teamAdmin";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -57,6 +55,13 @@ import {
 } from "@/app/components/ui/alert-dialog"; // UI components for the alert dialog
 import { useToast } from "@/hooks/use-toast";
 import { InviteLinksCard, type InviteKind } from "../components/InviteLinksCard";
+import {
+  ALL_ACCOUNT_TYPES,
+  AccountTypeFilter,
+  accountTypesIn,
+  countByAccountType,
+  filterAndSortByAccountType,
+} from "../components/AccountTypeFilter";
 import { TeamMember } from "@/data/types";
 import { API_URL } from "@/api/config";
 
@@ -65,7 +70,6 @@ export default function TeamPage() {
   const [teamName, setTeamName] = useState<string | null>(null);
   const [numAdmins, setNumAdmins] = useState<number>(0);
   const [dialgoueOpen, setDialogueOpen] = useState<boolean>(false);
-  const [hasPendingRequest, setHasPendingRequest] = useState<boolean>(false);
   const { toast } = useToast();
   const user = useStore($user);
   const seat = resolveAccountSeat({
@@ -77,6 +81,7 @@ export default function TeamPage() {
   const perms = permissionsForSeat(seat);
   const [teams, setTeams] = useState<{ team_id: string; team_name: string }[]>([]);
   const [selectedTeamId, setSelectedTeamId] = useState("");
+  const [typeFilter, setTypeFilter] = useState(ALL_ACCOUNT_TYPES);
   const activeTeamId = perms.everyRoster ? selectedTeamId : user.teamId;
   const waitingForTeam = !perms.everyRoster && (!user.teamId || String(user.teamId) === "null");
   // Same rules as the server: only website admins and League Office can
@@ -277,43 +282,20 @@ export default function TeamPage() {
     }
   };
 
-  const handleRequestTeamAdmin = async () => {
-    try {
-      await createTeamAdminRequest();
-      setHasPendingRequest(true);
-      toast({
-        title: "Request submitted",
-        description: "Your team admin request has been submitted for approval.",
-        variant: "success",
-      });
-    } catch (error: any) {
-      if (error.message === "User is already a team admin") {
-        toast({
-          title: "Already an admin",
-          description: "You already have team admin permissions.",
-          variant: "destructive",
-        });
-      } else if (error.message === "A pending request already exists for this user") {
-        setHasPendingRequest(true);
-        toast({
-          title: "Request already pending",
-          description: "You already have a pending team admin request.",
-          variant: "destructive",
-        });
-      } else {
-        toast({
-          title: "Request failed",
-          description: error.message || "Failed to submit team admin request.",
-          variant: "destructive",
-        });
-      }
-    }
-  };
-
   useEffect(() => {
     const count = members.filter((m) => m.is_admin).length;
     setNumAdmins(count);
   }, [members]);
+
+  // A different team starts with every account type shown.
+  useEffect(() => setTypeFilter(ALL_ACCOUNT_TYPES), [activeTeamId]);
+  const memberTypes = accountTypesIn(members, getMemberRole);
+  const shownMembers = filterAndSortByAccountType(
+    members,
+    getMemberRole,
+    (member) => `${member.first ?? ""} ${member.last ?? ""}`,
+    typeFilter,
+  );
 
   return (
     <ProtectedRoute permission="myTeam">
@@ -351,8 +333,16 @@ export default function TeamPage() {
               </div>
 
               <div className="bg-white rounded-lg shadow-sm border mb-8 max-w-[calc(100%-2rem)] min-w-[360px]">
-                <div className="p-6 border-b">
+                <div className="p-6 border-b flex flex-wrap items-center justify-between gap-3">
                   <h2 className="text-xl font-semibold">Team Members</h2>
+                  {!waitingForTeam && memberTypes.length > 1 && (
+                    <AccountTypeFilter
+                      types={memberTypes}
+                      counts={countByAccountType(members, getMemberRole)}
+                      value={typeFilter}
+                      onChange={setTypeFilter}
+                    />
+                  )}
                 </div>
                 <div className="divide-y">
                   {waitingForTeam || members.length === 0 ? (
@@ -364,7 +354,7 @@ export default function TeamPage() {
                       </p>
                     </div>
                   ) : (
-                    members.map((member) => (
+                    shownMembers.map((member) => (
                       <div
                         key={member.user_id}
                         className="p-4 hover:bg-gray-50"
@@ -597,35 +587,7 @@ export default function TeamPage() {
                   }
                   accountTypesFor={inviteAccountTypesFor}
                   emptyText="No invite links are active for this team."
-                  accountTypeHelp="Player and Coach: this team's roster and widgets. Clubhouse Manager: the clubhouse tools. Private Widget Developer: builds widgets for this team. Team Admin: also invites and manages members, and can only be given on a one-person link."
                 />
-              )}
-
-              {false && user.teamId && (
-                <div className="bg-white rounded-lg shadow-sm border p-6 mt-8">
-                  <div className="flex flex-col items-center gap-4">
-                    <h2 className="text-xl font-semibold">Request Team Admin Access</h2>
-                    <p className="text-gray-500 text-center max-w-md">
-                      Request elevated permissions to manage team members and settings
-                    </p>
-                    {hasPendingRequest ? (
-                      <div className="p-4 bg-yellow-50 rounded-lg border border-yellow-200 w-full max-w-md">
-                        <p className="text-sm text-yellow-800 text-center">
-                          Your team admin request is pending approval from a site administrator.
-                        </p>
-                      </div>
-                    ) : (
-                      <Button
-                        variant="outline"
-                        className="flex items-center gap-2"
-                        onClick={handleRequestTeamAdmin}
-                      >
-                        <UserPlus className="h-4 w-4" />
-                        Request Team Admin
-                      </Button>
-                    )}
-                  </div>
-                </div>
               )}
             </div>
           </div>

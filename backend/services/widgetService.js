@@ -275,6 +275,15 @@ export async function generateApiKeyForUser(user_id, email) {
   }
 }
 
+/** Deletes an API Gateway key by id. A key that is already gone is fine. */
+export async function deleteApiKey(apiKeyId) {
+  try {
+    await apiGateway.deleteApiKey({ apiKey: apiKeyId }).promise();
+  } catch (err) {
+    if (err.code !== "NotFoundException") throw err;
+  }
+}
+
 export async function associateApiKeyWithUsagePlan(apiKeyId, usagePlanId) {
   const params = {
     keyId: apiKeyId,

@@ -10,7 +10,8 @@ import dotenv from "dotenv";
 import { activateInvitedDeveloper } from "./developerService.js";
 import { TEAM_MEMBER_ROLE, roleFieldsForAssignedSeat } from "../lib/accountPermissions.js";
 import { InviteError, inviteDecisionFor } from "../lib/teamInvite.js";
-import { resolveInvite, consumeInvite } from "./inviteService.js";
+import { resolveInvite, consumeInvite, ensureInviteSchema } from "./inviteService.js";
+import { deleteApiKey } from "./widgetService.js";
 import cognito from "../cognito.js";
 
 dotenv.config();
@@ -307,51 +308,85 @@ export async function getUserRole(userId) {
   }
 }
 
+/**
+ * Permanently deletes an account: its Cognito login, its users row and every
+ * row tied to it, then its API Gateway key. Nothing is left disabled or
+ * half-removed. Widgets the account built are kept.
+ */
 export async function deleteUser(userId) {
+  await ensureInviteSchema();
   const client = await pool.connect();
+  let apiKeyId = null;
+  let email;
   try {
     await client.query('BEGIN');
 
-    // Get user information before deletion
     const userResult = await client.query(
-      'SELECT email, cognito_user_id FROM users WHERE user_id = $1',
+      'SELECT email, cognito_user_id, api_key FROM users WHERE user_id = $1',
       [userId]
     );
-
     if (userResult.rowCount === 0) {
       throw new Error('User not found');
     }
+    const row = userResult.rows[0];
+    email = String(row.email).toLowerCase();
+    apiKeyId = row.api_key || null;
 
-    const { email, cognito_user_id } = userResult.rows[0];
-
-    // Delete user from database
+    // Rows tied to the account by id or email that have no cascading foreign key.
+    await client.query('DELETE FROM clubhouse_users WHERE slugger_user_id = $1', [String(userId)]);
+    await client.query('DELETE FROM requests WHERE user_id = $1', [userId]);
+    await client.query('DELETE FROM widget_launches WHERE user_id = $1', [userId]);
+    await client.query('DELETE FROM password_reset_tokens WHERE LOWER(email) = $1', [email]);
+    await client.query('DELETE FROM pending_developers WHERE LOWER(email) = $1', [email]);
+    await client.query('DELETE FROM auth_events WHERE LOWER(email) = $1', [email]);
+    await client.query(
+      'DELETE FROM team_invites WHERE LOWER(email) = $1 AND used_at IS NULL',
+      [email]
+    );
+    // team_admin_requests, user_widget and auth_events by id cascade with this.
     await client.query('DELETE FROM users WHERE user_id = $1', [userId]);
 
-    // Delete user from Cognito
-    try {
-      await cognito.adminDeleteUser({
-        UserPoolId: process.env.COGNITO_USER_POOL_ID,
-        Username: email.toLowerCase()
-      }).promise();
-    } catch (cognitoError) {
-      // Log the error but don't fail the transaction if user doesn't exist in Cognito
-      if (cognitoError.code !== 'UserNotFoundException') {
-        throw new Error(`Failed to delete user from Cognito: ${cognitoError.message}`);
-      }
-      console.warn(`User ${email} not found in Cognito during deletion`);
-    }
+    await deleteCognitoLogin(email, row.cognito_user_id);
 
     await client.query('COMMIT');
-    return {
-      success: true,
-      message: 'User deleted successfully',
-      email
-    };
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;
   } finally {
     client.release();
   }
+
+  // The account is gone; removing its API key is best-effort.
+  if (apiKeyId) {
+    try {
+      await deleteApiKey(apiKeyId);
+    } catch (error) {
+      console.error(`[deleteUser] could not delete API key for user ${userId}:`, error.message);
+    }
+  }
+
+  return {
+    success: true,
+    message: 'User deleted successfully',
+    email
+  };
+}
+
+/** Deletes the Cognito user, by email and then by its stored id. Missing is fine. */
+async function deleteCognitoLogin(email, cognitoUserId) {
+  for (const username of [email, cognitoUserId].filter(Boolean)) {
+    try {
+      await cognito.adminDeleteUser({
+        UserPoolId: process.env.COGNITO_USER_POOL_ID,
+        Username: username
+      }).promise();
+      return;
+    } catch (cognitoError) {
+      if (cognitoError.code !== 'UserNotFoundException') {
+        throw new Error(`Failed to delete user from Cognito: ${cognitoError.message}`);
+      }
+    }
+  }
+  console.warn(`User ${email} not found in Cognito during deletion`);
 }
 

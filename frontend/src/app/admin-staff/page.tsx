@@ -13,6 +13,13 @@ import { AppSidebar } from "@/app/components/app-sidebar";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/app/components/ui/sidebar";
 import ProtectedRoute from "../components/ProtectedRoutes";
 import { InviteLinksCard, type InviteKind } from "../components/InviteLinksCard";
+import {
+  ALL_ACCOUNT_TYPES,
+  AccountTypeFilter,
+  accountTypesIn,
+  countByAccountType,
+  filterAndSortByAccountType,
+} from "../components/AccountTypeFilter";
 import { API_URL } from "@/api/config";
 import { $user } from "@/lib/userStore";
 import { resolveAccountSeat, SEATS } from "@/lib/accountPermissions";
@@ -34,8 +41,6 @@ const VIEWS = {
     inviteDescription:
       "Public sign-up only makes Public Access accounts. Send a link to give someone a site-wide account. Widget developers get their API key by email when they join.",
     accountTypes: ["Public Widget Developer", "League Office", "Website Admin"],
-    accountTypeHelp:
-      "Public Widget Developer: builds public widgets and gets an API key. League Office: front office staff; reads every team's roster and invites people to teams. Website Admin: full control of the site, and can only be given on a one-person link.",
     listTitle: "Site-wide accounts",
     emptyLinks: "No staff invite links are active.",
   },
@@ -45,8 +50,6 @@ const VIEWS = {
     inviteTitle: "Invite League Staff",
     inviteDescription: "Send a link to give a front office colleague a League Office account.",
     accountTypes: ["League Office"],
-    accountTypeHelp:
-      "League Office: reads every team's roster, invites people to teams, and invites other league staff.",
     listTitle: "League Office accounts",
     emptyLinks: "No League Office invite links are active.",
   },
@@ -66,6 +69,15 @@ export default function AdminStaffPage() {
 
   const [staff, setStaff] = useState<StaffAccount[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
+  const [typeFilter, setTypeFilter] = useState(ALL_ACCOUNT_TYPES);
+  const typeOf = (account: StaffAccount) => account.accountType;
+  const listTypes = accountTypesIn(staff, typeOf);
+  const shownStaff = filterAndSortByAccountType(
+    staff,
+    typeOf,
+    (account) => account.name ?? account.email,
+    typeFilter,
+  );
 
   useEffect(() => {
     fetch(`${API_URL}/api/site-invites/staff`, { credentials: "include" })
@@ -93,13 +105,22 @@ export default function AdminStaffPage() {
                 title={view.inviteTitle}
                 description={view.inviteDescription}
                 accountTypesFor={accountTypesFor}
-                accountTypeHelp={view.accountTypeHelp}
                 emptyText={view.emptyLinks}
               />
             </div>
 
             <div className="bg-white rounded-lg shadow-sm border p-6">
-              <h2 className="text-xl font-semibold mb-4">{view.listTitle}</h2>
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <h2 className="text-xl font-semibold">{view.listTitle}</h2>
+                {listTypes.length > 1 && (
+                  <AccountTypeFilter
+                    types={listTypes}
+                    counts={countByAccountType(staff, typeOf)}
+                    value={typeFilter}
+                    onChange={setTypeFilter}
+                  />
+                )}
+              </div>
               {problem ? (
                 <p className="text-sm text-red-600">{problem}</p>
               ) : staff.length === 0 ? (
@@ -116,7 +137,7 @@ export default function AdminStaffPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {staff.map((account) => (
+                      {shownStaff.map((account) => (
                         <tr key={account.userId} className="border-b last:border-0">
                           <td className="py-2 pr-3">{account.name ?? "—"}</td>
                           <td className="py-2 pr-3">{account.email}</td>

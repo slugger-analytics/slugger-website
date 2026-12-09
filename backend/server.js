@@ -19,7 +19,6 @@ import categories from "./api/widget-categories.js";
 import developers from "./api/developers.js";
 import league from "./api/league.js";
 import auth from "./api/auth.js";
-import teamAdmins from "./api/team-admins.js";
 import games from "./api/scores.js";
 import activity from "./api/activity.js";
 import siteInvites from "./api/siteInvites.js";
@@ -151,7 +150,6 @@ app.use("/api/league", league);
 
 app.use("/api/auth", auth);
 
-app.use("/api/team-admins", teamAdmins);
 
 app.use("/api/scores", games);
 

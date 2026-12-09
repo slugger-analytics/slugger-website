@@ -70,14 +70,56 @@ type InviteDetails = {
   expiresAt: string;
 };
 
-const KIND_HELP =
-  "One person: only the email you type can use it, once, within 24 hours. Shared: anyone with the link can join, as many times as needed, for 7 days. You can cancel either kind any time.";
+/** How the two kinds of link differ, shown in the link-kind info tip. */
+const KIND_INFO: { term: string; text: string }[] = [
+  {
+    term: "One person (24 hours)",
+    text: "Locked to the email you type. Only that person can use it, and only once. It stops working 24 hours after you make it. Use it for a specific person, and for admin accounts.",
+  },
+  {
+    term: "Shared link (7 days)",
+    text: "Anyone who has the link can join with it, as many times as needed, for 7 days. Good for a whole group, like posting it in a team chat. Anyone it's forwarded to can join too.",
+  },
+];
+const KIND_FOOTNOTE = "You can cancel either kind at any time.";
+
+/** What each account type can do, shown in the account-type info tip. */
+const ACCOUNT_TYPE_INFO: Record<string, string> = {
+  Player: "Sees this team's roster and the team's widgets.",
+  Coach: "Same access as Player, for coaching staff.",
+  "Clubhouse Manager": "Only the clubhouse tools. Can't see the roster.",
+  "Private Widget Developer":
+    "What a Player sees, plus builds private widgets for this team.",
+  "Team Admin":
+    "Everything above, plus invites people, changes account types and removes members. One-person links only.",
+  "Public Widget Developer":
+    "Builds public widgets for the whole site and gets an API key by email. Not on a team.",
+  "League Office":
+    "ALPB front office. Sees every team's roster, invites people to any team, and invites other League Office staff. Can't change widgets.",
+  "Website Admin":
+    "Full control of the site: every team, every widget and site activity. One-person links only.",
+};
+
+/** A list of terms and what they mean, for an info tip. */
+function TermList({ items }: { items: { term: string; text: string }[] }) {
+  return (
+    <dl className="space-y-1.5">
+      {items.map(({ term, text }) => (
+        <div key={term}>
+          <dt className="font-semibold">{term}</dt>
+          <dd>{text}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 const ACTIVE_HELP =
   "Links that can still be used. Cancelling a link stops anyone new from joining with it; people who already joined keep their accounts.";
 const USED_HELP = "How many people have joined with this link.";
 
 /** A small "i" icon that explains something on hover or keyboard focus. */
-function InfoTip({ label, text }: { label: string; text: string }) {
+function InfoTip({ label, text }: { label: string; text: ReactNode }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -89,7 +131,7 @@ function InfoTip({ label, text }: { label: string; text: string }) {
           <Info className="h-4 w-4" />
         </button>
       </TooltipTrigger>
-      <TooltipContent side="top" className="max-w-xs text-left leading-snug">
+      <TooltipContent side="top" className="max-w-sm text-left leading-snug">
         {text}
       </TooltipContent>
     </Tooltip>
@@ -108,7 +150,6 @@ export function InviteLinksCard({
   description,
   accountTypesFor,
   emptyText = "No invite links are active.",
-  accountTypeHelp = "The account type the person gets when they join.",
 }: {
   apiBase: string | null;
   title: string;
@@ -116,13 +157,15 @@ export function InviteLinksCard({
   /** Account types to offer for each kind of link. */
   accountTypesFor: (kind: InviteKind) => string[];
   emptyText?: string;
-  /** Hover text for the account type picker. */
-  accountTypeHelp?: string;
 }) {
   const { toast } = useToast();
   const [kind, setKind] = useState<InviteKind>("personal");
   const [email, setEmail] = useState("");
   const accountTypes = accountTypesFor(kind);
+  // Every type this card can give (on either kind of link), for the info tip.
+  const offeredTypeInfo = Array.from(
+    new Set([...accountTypesFor("personal"), ...accountTypesFor("shared")]),
+  ).map((type) => ({ term: type, text: ACCOUNT_TYPE_INFO[type] ?? "" }));
   const [accountType, setAccountType] = useState(accountTypes[0] ?? "");
   const [link, setLink] = useState<string | null>(null);
   const [details, setDetails] = useState<InviteDetails | null>(null);
@@ -228,23 +271,6 @@ export function InviteLinksCard({
         <div className="flex flex-col items-center gap-4">
           <h2 className="text-xl font-semibold">{title}</h2>
           <p className="text-gray-500 text-center max-w-md">{description}</p>
-          <ol
-            aria-label="How invite links work"
-            className="flex flex-col sm:flex-row gap-2 sm:gap-6 text-sm text-gray-600 bg-gray-50 border rounded-md px-4 py-2"
-          >
-            <li>
-              <span className="font-semibold text-alpbBlue">1.</span> Make a
-              link
-            </li>
-            <li>
-              <span className="font-semibold text-alpbBlue">2.</span> Send it to
-              them
-            </li>
-            <li>
-              <span className="font-semibold text-alpbBlue">3.</span> They sign
-              up (or sign in) with it and get the account type on the link
-            </li>
-          </ol>
           <div className="flex flex-col sm:flex-row flex-wrap justify-center items-center gap-3">
             <div className="flex items-center gap-1.5">
               <Select
@@ -267,7 +293,15 @@ export function InviteLinksCard({
                   )}
                 </SelectContent>
               </Select>
-              <InfoTip label="link kinds" text={KIND_HELP} />
+              <InfoTip
+                label="link kinds"
+                text={
+                  <>
+                    <TermList items={KIND_INFO} />
+                    <p className="mt-1.5">{KIND_FOOTNOTE}</p>
+                  </>
+                }
+              />
             </div>
             {kind === "personal" && (
               <Input
@@ -295,7 +329,10 @@ export function InviteLinksCard({
                   ))}
                 </SelectContent>
               </Select>
-              <InfoTip label="account types" text={accountTypeHelp} />
+              <InfoTip
+                label="account types"
+                text={<TermList items={offeredTypeInfo} />}
+              />
             </div>
             <Button
               variant="outline"

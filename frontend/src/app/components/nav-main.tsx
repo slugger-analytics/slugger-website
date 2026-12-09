@@ -51,7 +51,7 @@ export function NavMain({ items }: { items: Item[] }) {
     if (title === "API Documentation") return perms.apiDocs;
     if (title === "My Team" || title === "Teams") return perms.myTeam;
     if (title === "Admin Staff" || title === "League Staff") return perms.staffPage;
-    if (["Pending Widgets", "Team Admins", "Site Activity", "Widget Development"].includes(title)) return perms.approveSite;
+    if (["Pending Widgets", "Site Activity", "Widget Development"].includes(title)) return perms.approveSite;
     if (title === "Home") return perms.home;
     if (title === "Widgets") return perms.widgets;
     if (title === "Around the League") return perms.aroundLeague;
