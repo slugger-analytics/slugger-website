@@ -335,7 +335,7 @@ export default function TeamPage() {
               <div className="bg-white rounded-lg shadow-sm border mb-8 max-w-[calc(100%-2rem)] min-w-[360px]">
                 <div className="p-6 border-b flex flex-wrap items-center justify-between gap-3">
                   <h2 className="text-xl font-semibold">Team Members</h2>
-                  {!waitingForTeam && memberTypes.length > 1 && (
+                  {!waitingForTeam && members.length > 0 && (
                     <AccountTypeFilter
                       types={memberTypes}
                       counts={countByAccountType(members, getMemberRole)}

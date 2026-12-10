@@ -25,7 +25,7 @@ import {
   INVITE_KINDS,
 } from "../lib/teamInvite.js";
 import { SEATS, resolveAccountSeat } from "../lib/accountPermissions.js";
-import { assignableTeams, isAssignableTeam } from "../lib/assignableTeams.js";
+import { assignableTeams, isAssignableTeam, teamHiddenFrom, teamsVisibleTo } from "../lib/assignableTeams.js";
 
 const SECRET = "test-secret";
 const TEAM = "486934a5-8ef5-4441-b55c-ab75be7e2fcf";
@@ -285,5 +285,23 @@ describe("what each staff page viewer may do", () => {
     for (const seat of [SEATS.TEAM_ADMIN, SEATS.COACH, SEATS.PUBLIC, SEATS.PUBLIC_WIDGET_DEVELOPER]) {
       assert.deepEqual(staffScopeFor(seat), { inviteTypes: [], listRoles: [] }, seat);
     }
+  });
+});
+
+describe("Johns Hopkins is hidden from League Office", () => {
+  const jhu = { team_name: "Johns Hopkins", team_code: "JHU", is_league_team: false };
+  const york = { team_name: "York Revolution", team_code: "YRK", is_league_team: true };
+
+  test("League Office can't see Johns Hopkins but sees league teams", () => {
+    assert.equal(teamHiddenFrom(SEATS.LEAGUE_OFFICE, jhu), true);
+    assert.equal(teamHiddenFrom(SEATS.LEAGUE_OFFICE, york), false);
+    assert.deepEqual(teamsVisibleTo(SEATS.LEAGUE_OFFICE, [jhu, york]), [york]);
+  });
+
+  test("website admins and Johns Hopkins members still see it", () => {
+    for (const seat of [SEATS.WEBSITE_ADMIN, SEATS.TEAM_ADMIN, SEATS.PLAYER]) {
+      assert.equal(teamHiddenFrom(seat, jhu), false, seat);
+    }
+    assert.deepEqual(teamsVisibleTo(SEATS.WEBSITE_ADMIN, [jhu, york]), [jhu, york]);
   });
 });

@@ -10,9 +10,12 @@ interface Team {
  * Teams people can be put on: the league's teams plus Johns Hopkins, sorted
  * by name. Leaves out ALPB Central Office (front office staff use the
  * League Office account type) and unnamed rows from data imports.
+ * League Office doesn't get Johns Hopkins (the server decides from the session).
  */
 export async function getAssignableTeams(): Promise<Team[]> {
-  const response = await fetch(`${API_URL}/api/teams?assignable=true`);
+  const response = await fetch(`${API_URL}/api/teams?assignable=true`, {
+    credentials: "include",
+  });
   const data = await response.json();
   if (!data.success) throw new Error(data.message);
   return data.data;

@@ -17,7 +17,7 @@ import { requireTeamAdmin, requireInviter, refreshUserAdminStatus } from "../mid
 import { requireTeamMembership } from "../middleware/ownership-guards.js";
 import { rejectTeamMemberMove } from "../lib/teamMemberMove.js";
 import { resolveAccountSeat } from "../lib/accountPermissions.js";
-import { assignableTeams, isAssignableTeam } from "../lib/assignableTeams.js";
+import { assignableTeams, isAssignableTeam, teamsVisibleTo } from "../lib/assignableTeams.js";
 import {
   inviteKind,
   inviteKindAllows,
@@ -34,7 +34,9 @@ const router = Router();
 router.get("/", async (req, res) => {
   try {
     const all = await getTeams();
-    const teams = req.query.assignable === "true" ? assignableTeams(all) : all;
+    const assignable = req.query.assignable === "true" ? assignableTeams(all) : all;
+    // League Office doesn't see the Johns Hopkins research team.
+    const teams = req.session?.user ? teamsVisibleTo(resolveAccountSeat(req.session.user), assignable) : assignable;
     res.status(200).json({
       success: true,
       message: "Teams fetched successfully",

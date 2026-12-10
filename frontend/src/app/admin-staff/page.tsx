@@ -112,7 +112,7 @@ export default function AdminStaffPage() {
             <div className="bg-white rounded-lg shadow-sm border p-6">
               <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                 <h2 className="text-xl font-semibold">{view.listTitle}</h2>
-                {listTypes.length > 1 && (
+                {staff.length > 0 && (
                   <AccountTypeFilter
                     types={listTypes}
                     counts={countByAccountType(staff, typeOf)}

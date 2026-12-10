@@ -527,7 +527,15 @@ export async function getAllWidgets(widget_name, categories, page = 1, limit = 5
       accessConditions.push(`EXISTS (SELECT 1 FROM widget_team_access wta WHERE wta.widget_id = w.widget_id AND wta.team_id = $${baseParams.length})`);
     }
     if (accountPerms.everyRoster) {
-      accessConditions.push(`EXISTS (SELECT 1 FROM widget_team_access wta_all WHERE wta_all.widget_id = w.widget_id)`);
+      // Widgets shared with any team, except (for League Office) widgets
+      // shared only with the Johns Hopkins research team. Website admins
+      // already see everything through the condition above.
+      accessConditions.push(`EXISTS (
+        SELECT 1 FROM widget_team_access wta_all
+        JOIN team t_all ON t_all.team_id = wta_all.team_id
+        WHERE wta_all.widget_id = w.widget_id
+          AND t_all.team_code IS DISTINCT FROM 'JHU'
+      )`);
     }
 
     const filters = [`(${accessConditions.join(" OR ")})`];
