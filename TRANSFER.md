@@ -2,7 +2,7 @@
 
 Written at the end of Fall 2026 by James Ritter (JHU SARG) for whoever picks up SLUGGER next. Read this first, then the README of whichever repo you're working in.
 
-This `handoff/` folder also holds guidance for AI coding assistants in `ai-agents/`: `AGENTS.md` for Codex and `SKILL.md` for Claude Code. Each tool finds its file through a link at the place it looks (`AGENTS.md` at the repo root, `.claude/skills/slugger-platform/SKILL.md`), so edit the copies in `ai-agents/`. Other files named here (`DEVELOPMENT-GUIDE.md`, `DEPLOYMENT.md` and so on) are at the repo root.
+Guidance for AI coding assistants is in a `slugger-platform` skill, kept in two identical copies: `.claude/skills/slugger-platform/SKILL.md` for Claude Code and `.agents/skills/slugger-platform/SKILL.md` for Codex. `AGENTS.md` at the repo root holds the same guidance as Codex's general instructions. When you change one of these three, change the others to match. The other files named here (`DEVELOPMENT-GUIDE.md`, `DEPLOYMENT.md` and so on) are at the repo root.
 
 ## 1. What SLUGGER is and why it exists
 

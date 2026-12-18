@@ -5,7 +5,7 @@ description: Context for working on SLUGGER, the JHU SARG analytics platform for
 
 # SLUGGER platform
 
-Read `handoff/TRANSFER.md` before making substantial changes. It holds the project history, the repo map, design decisions, known issues and next steps. This skill covers how to work in the repos day to day.
+Read `TRANSFER.md` at the repo root before making substantial changes. It holds the project history, the repo map, design decisions, known issues and next steps. This skill covers how to work in the repos day to day.
 
 ## Architecture in one paragraph
 
@@ -38,5 +38,5 @@ Read `handoff/TRANSFER.md` before making substantial changes. It holds the proje
 
 - Never commit secrets, `.env` files or API keys. Ask the user for values.
 - Never edit production data or Cognito users directly. Confirm with the user first.
-- Don't disable or delete API Gateway keys that look orphaned. The widgets run on keys from deleted accounts (`ApiKey-95`, `ApiKey-210`); see `handoff/TRANSFER.md` §6.
-- Don't build on `ClubhouseWidget_OLD`, and don't restore the deleted Superwidget code. Any new attempt starts fresh (see `handoff/TRANSFER.md` §7).
+- Don't disable or delete API Gateway keys that look orphaned. The widgets run on keys from deleted accounts (`ApiKey-95`, `ApiKey-210`); see `TRANSFER.md` §6.
+- Don't build on `ClubhouseWidget_OLD`, and don't restore the deleted Superwidget code. Any new attempt starts fresh (see `TRANSFER.md` §7).

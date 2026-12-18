@@ -2,7 +2,7 @@
 
 The first centralized data analytics platform for the Atlantic League of Professional Baseball. Powered by Trackman radar data and developed in collaboration with the [Johns Hopkins University's Sports Analytics Research Group](https://sports-analytics.cs.jhu.edu/), SLUGGER enables analysts, players, coaches, and more to access interactive analytical tools and game-changing insights.
 
-**Taking over the project?** Start with [`handoff/TRANSFER.md`](handoff/TRANSFER.md).
+**Taking over the project?** Start with [`TRANSFER.md`](TRANSFER.md).
 
 ## Tech Stack
 
