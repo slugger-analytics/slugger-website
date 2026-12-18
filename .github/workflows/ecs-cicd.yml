@@ -1,12 +1,26 @@
 name: ECS Fargate CI/CD
 
+# Docs-only changes (Markdown files and the .claude folder) don't rebuild or
+# redeploy the site. Files under frontend/public/ always do, because the site
+# serves them (the API Docs page loads frontend/public/APIDocs.md). Use "Run
+# workflow" (workflow_dispatch) to deploy by hand.
 on:
   push:
     branches:
       - main
+    paths:
+      - "**"
+      - "!**/*.md"
+      - "!.claude/**"
+      - "frontend/public/**"
   pull_request:
     branches:
       - main
+    paths:
+      - "**"
+      - "!**/*.md"
+      - "!.claude/**"
+      - "frontend/public/**"
   workflow_dispatch:
 
 env:

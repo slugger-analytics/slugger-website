@@ -53,7 +53,7 @@ cd backend && npm test      # account permissions, invites, widget access, sessi
 cd frontend && npm test     # vitest
 ```
 
-**Deploys:** the website's workflow runs on **every** push to `main`, docs-only changes included. Each merge rebuilds and redeploys the live site, so check that the site loads after you merge.
+**Deploys:** the website's workflow (`.github/workflows/ecs-cicd.yml`) rebuilds and redeploys the live site on every push to `main` that changes code. Docs-only changes (Markdown files and the `.claude/` folder) don't trigger it, except files in `frontend/public/`, which the site serves. To deploy by hand, use "Run workflow" on the workflow's Actions page. Check that the site loads after each deploy.
 
 ## 4. The account system (rebuilt Fall 2026)
 
@@ -61,20 +61,22 @@ This was the semester's largest project. **Read `backend/lib/accountPermissions.
 
 **What we did and why**
 - **We wiped all old accounts** and rebuilt the structure from the ground up. There were many unused accounts, and reassigning each one to the new permissions would have been a nightmare and more work than it was worth.
-- Accounts fall into three groups: **team**, **league office**, and **website developer/admin**. Each account holds one "seat":
-  - Team seats: player, coach, clubhouse manager, team admin, private widget developer
-  - League office
-  - Public widget developer, website admin
-  - Public and team side also exist
-- Sign-ups for every account type are paused. **Accounts are created only through invite links.**
+- Each account holds one **seat** (account type):
+  - **Public Access:** anyone can sign up for one. It sees public widgets and league information.
+  - **Team seats:** Player, Coach, Clubhouse Manager, Team Admin, Private Widget Developer. Each is on exactly one team.
+  - **League Office:** ALPB front office staff. Sees every league team's roster, but not the Johns Hopkins research team.
+  - **Site-wide:** Public Widget Developer and Website Admin.
+  - The old "Team Side" type is retired.
+- **Sign-ups were paused while we rebuilt the account system. Public sign-up is allowed again, but it only ever makes a Public Access account.** Every other account type is created only through an invite link:
   - The inviter chooses the account type.
-  - Links can be single-person or shared, and can be cancelled.
-  - League Office and team admins invite their own people, so the league no longer needs SARG to step in.
-- Deleting an account fully deletes it, instead of just deactivating it.
+  - Links are either one-person (one email, one use, 24 hours) or shared (anyone with the link, 7 days), and can be cancelled. Team Admin and Website Admin can only be given on a one-person link.
+  - Team admins invite people to their own team. League Office invites people to any league team and invites other League Office staff. Website admins can do both, and make Public Widget Developer, League Office and Website Admin links from the Admin Staff page.
+  - So the league can bring in its own people without SARG stepping in.
+- Deleting an account fully deletes it (its Cognito login, its database rows and its API key) instead of just deactivating it. On the live site the API key step doesn't work yet; see §6.
 - Older database rows still use the legacy roles (`league`, `admin`, `widget developer`). `accountPermissions.js` maps them, so no data migration is needed.
 - A database constraint (`chk_role_team_id`) requires role `league` on any account with a team, so **a team seat lives in `team_role`, not `role`**. This trips people up.
 
-**Admin pages added:** Site Activity (sign-ins and sign-ups), Admin Staff, League Staff, and the invite-links card.
+**Admin pages added:** Site Activity (sign-ins and sign-ups), Admin Staff (shown to League Office as League Staff), and the invite-links card on the Teams and staff pages. The Team Admins page and the developer approval queue were removed; invite links replaced both.
 
 ## 5. Design decisions worth knowing
 
@@ -93,6 +95,9 @@ This was the semester's largest project. **Read `backend/lib/accountPermissions.
 - Nothing should be especially fragile, but **watch for bugs or security issues we may have missed**, especially around the new permissions.
 - **Clubhouse Management** was pushed aside while we redid account types. Its protections need a redesign under the new account system, and it's hard to test without a team telling you what they need in a clubhouse.
 - **Teams can now create private widgets.** Expect teams to need time to adjust to this, and expect support questions.
+- **API keys:** the data API (`ALPBAPI` in API Gateway: `/players`, `/teams`, `/games`, `/pitches`, `/ballparks`) needs a key, and there is no rate limit. Two things to know:
+  - The widgets run on keys that belong to accounts deleted long ago. `ApiKey-95` is shared by the Outfielder, Pitching, Batting, Stats and Lineup widgets (the Outfielder, Pitching, Batting and Stats services read it from SSM: `/slugger/outfielder/alpb-api-key`, `/slugger/pitching/alpb-api-key`). The Flashcard widget uses `ApiKey-210`. **Don't disable or delete these.** Give the widgets their own named keys first, then switch each one over.
+  - About 100 other keys belong to deleted accounts and are still enabled. A few have been used recently by unknown callers. Disable them only after the widgets are on their own keys. The website's IAM role also can't delete API keys yet (it lacks `apigateway:DELETE`), so deleting an account on the live site leaves its key working.
 - **Launch tracking:** the database already records widget launches, but the history isn't trustworthy for usage analysis. Reset it so it records when each launch happened and by whom.
 
 **Next steps (rough priority)**
@@ -114,6 +119,6 @@ This was the semester's largest project. **Read `backend/lib/accountPermissions.
 - **James Ritter**: reach him at his Hopkins email (jritte18@jh.edu) or through Dr. Dahbura. Owned the website, Flashcard, Pitching Widget and General Batter, and knows all the widgets.
 - **Ariana Shafiee** (ashafie1@jhu.edu): website and account system
 - **Aaron Ressom** (aressom1@jh.edu): website and account system
-- **Nick Lee** (nlee98@jhu.edu): Stats widget
+- **Nick Lee** (nlee98@jh.edu): Stats widget
 - **Aden Li** (ali95@jh.edu): Flashcard UI, Outfielder, smaller Pitching Widget changes
 - **Dr. Anton Dahbura and Tad Berkery**: project direction, the league relationship, and AWS access requests

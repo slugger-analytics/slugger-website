@@ -15,7 +15,7 @@ Read `TRANSFER.md` at the repo root before making substantial changes. It holds 
 
 - Local setup: `npm install`, then `npm run db:local:start`, then `npm run dev` from the repo root. Details in `DEVELOPMENT-GUIDE.md`.
 - Run `cd backend && npm test` and `cd frontend && npm test` before proposing any change to accounts, invites or widget access.
-- **Every push to `main` redeploys the live site** (`.github/workflows/ecs-cicd.yml`), including docs-only changes. Work on a branch and open a pull request, never push to `main` directly.
+- **Every push to `main` that changes code redeploys the live site** (`.github/workflows/ecs-cicd.yml`). Docs-only changes (Markdown files and `.claude/`) don't, except files in `frontend/public/`. Work on a branch and open a pull request, never push to `main` directly.
 - Register a new widget with a seed script modeled on `backend/db/seed-batting-widget.js`.
 
 ## Permissions: read before touching
@@ -23,7 +23,8 @@ Read `TRANSFER.md` at the repo root before making substantial changes. It holds 
 - `backend/lib/accountPermissions.js` is the single source of truth for who can see and do what. The frontend mirror is `frontend/src/lib/accountPermissions.ts`. Change both together and update `backend/test/account-permissions.test.js`.
 - A team seat is stored in `team_role`, not `role`. The `chk_role_team_id` constraint requires `role = "league"` on any account with a team.
 - Legacy roles (`league`, `admin`, `widget developer`) still exist in old rows and are mapped in `accountPermissions.js`. Don't remove that mapping.
-- Accounts are created only through invite links. Sign-ups are paused on purpose, so don't re-enable them.
+- Sign-ups were paused during the account rebuild. Public sign-up is allowed again, but it only ever makes a Public Access account; every other account type comes from an invite link. Don't let public sign-up create any other type.
+- League Office sees every league team but not the Johns Hopkins research team (`teamHiddenFrom` in `backend/lib/assignableTeams.js`).
 - Treat any change that widens access as security-sensitive. Point it out to the user explicitly.
 
 ## Working on widgets
@@ -37,4 +38,5 @@ Read `TRANSFER.md` at the repo root before making substantial changes. It holds 
 
 - Never commit secrets, `.env` files or API keys. Ask the user for values.
 - Never edit production data or Cognito users directly. Confirm with the user first.
+- Don't disable or delete API Gateway keys that look orphaned. The widgets run on keys from deleted accounts (`ApiKey-95`, `ApiKey-210`); see `TRANSFER.md` §6.
 - Don't build on `ClubhouseWidget_OLD`, and don't restore the deleted Superwidget code. Any new attempt starts fresh (see `TRANSFER.md` §7).
