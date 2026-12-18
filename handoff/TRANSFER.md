@@ -2,6 +2,8 @@
 
 Written at the end of Fall 2026 by James Ritter (JHU SARG) for whoever picks up SLUGGER next. Read this first, then the README of whichever repo you're working in.
 
+This `handoff/` folder also holds guidance for AI coding assistants in `ai-agents/`: `AGENTS.md` for Codex and `SKILL.md` for Claude Code. Each tool finds its file through a link at the place it looks (`AGENTS.md` at the repo root, `.claude/skills/slugger-platform/SKILL.md`), so edit the copies in `ai-agents/`. Other files named here (`DEVELOPMENT-GUIDE.md`, `DEPLOYMENT.md` and so on) are at the repo root.
+
 ## 1. What SLUGGER is and why it exists
 
 SLUGGER is a web platform at alpb-analytics.com that gives Atlantic League (ALPB) players, coaches and front-office staff easy access to statistics and scouting reports. The ALPB has Trackman cameras in its parks but no in-house analytics department. SLUGGER turns that pitch-level data, plus box-score stats from iScore, into tools a coach can use before or during a game.
